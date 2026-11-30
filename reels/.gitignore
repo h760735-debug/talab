@@ -1,0 +1,16 @@
+# рендеры и материалы проверки — тяжёлые, в репозиторий не кладём
+проверка/
+приёмка*/
+# звук: записи Epidemic Sound по подписке пользователя — не выкладываем в публичный репозиторий
+zvuk/src/
+zvuk/panel/
+zvuk/*.wav
+zvuk/*.npy
+# готовые страницы со вшитой музыкой Epidemic Sound отдаются файлом, а не публикуются
+talab_video_v2.html
+talab_video_v3.html
+talab_video_v4.html
+talab_video_v*.html
+!talab_video_v1.html
+talab_video.html
+panel_test.html
