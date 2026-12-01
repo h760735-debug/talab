@@ -228,7 +228,14 @@ boardMat.onBeforeCompile = sh => {
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
     roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07 - .22*gTrack + .25*gDust, .05, 1.);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-    totalEmissiveRadiance += brandGrad(vWP.xz) * uLogo;`);
+    totalEmissiveRadiance += brandGrad(vWP.xz) * uLogo;
+    { // ночные улицы между кварталами: тёплый свет фонарей на асфальте — дома не висят в пустоте
+      vec2 w = vWP.xz; float sx = 1e3, sz = 1e3; float SL[8]; SL[0] = -41.; SL[1] = -29.; SL[2] = -17.; SL[3] = -5.; SL[4] = 5.; SL[5] = 17.; SL[6] = 29.; SL[7] = 41.;
+      for (int i = 0; i < 8; i++) { sx = min(sx, abs(w.x - SL[i])); sz = min(sz, abs(w.y - SL[i])); }
+      float inB = step(abs(w.x), 48.) * step(abs(w.y), 48.) * step(14.5, length(w));
+      float st = max(smoothstep(1.6, 0.3, sx), smoothstep(1.6, 0.3, sz)) * inB;
+      float pools = .45 + .55 * smoothstep(.35, .9, bn(w * .55));
+      totalEmissiveRadiance += vec3(1., .62, .3) * st * pools * .05 * (1. - uLogo); }`);
 };
 // стол студии: тёмно-синий, тонкая сетка и синее свечение, как на фирменной картинке
 const tableMat = new THREE.MeshStandardMaterial({ color: 0x040822, roughness: 0.62, metalness: 0 });
@@ -453,7 +460,7 @@ function rollQ(s, out) { const f = clamp(s / 0.05, 0, ROLLQ.length - 1.001), i =
 
 function SparkTmp() { return { pos: new V3(), dir: new V3(), side: new V3(), s: 0, vis: 0, squash: 1, q: new THREE.Quaternion(), speed: 0 }; }
 const SPK = SparkTmp();
-const FALL_FROM = new V3(I0.x + 9, 30, I0.z + 9);   /* метеор из-за павильона: весь путь до площади помещается в кадр */
+const FALL_FROM = new V3(I0.x + PSIDE.x * 13 + E.x * 3, 30, I0.z + PSIDE.z * 13 + E.z * 3);   /* метеор из-за павильона: весь путь до площади помещается в кадр */
 // замах перед погоней: искра откатывается назад (11,4–11,9 с) и срывается вперёд на сильную долю 12,0 с
 function sparkRock(t) { if (t < 11.4 || t > 12.14) return 0; return t < 11.9 ? -0.55 * s5(11.4, 11.9, t) : -0.55 * (1 - s5(11.9, 12.14, t)); }
 function sparkState(t, o = SPK, rock = true) {
@@ -930,9 +937,13 @@ const NS = 1100, streams = [];
 for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(j * 2.71) * 30, v: 6 + hash1(j * 1.33) * 5, lat: (hash1(j * 8.11) - 0.5) * 2 * (BH - 0.35), b: 0.7 + hash1(j * 4.4) * 0.6 }); }
 const NP = walkers.length + NF + NS;
 // люди — фигурки, как на архитектурном макете: туловище-капсула и голова, белый матовый пластик, чуть светятся в ночи
-const personGeo = (() => { const body = new THREE.CapsuleGeometry(0.085, 0.3, 3, 10); body.translate(0, 0.085 + 0.15 + 0.02, 0);
-  const head = new THREE.SphereGeometry(0.07, 12, 8); head.translate(0, 0.085 * 2 + 0.3 + 0.1, 0);
-  const g = mergeGeometries([body.toNonIndexed(), head.toNonIndexed()]); g.computeVertexNormals(); return g; })();
+const personGeo = (() => { const parts = [];
+  const limb = (r, len, x, y, z, rx, rz = 0) => { const g = new THREE.CapsuleGeometry(r, len, 2, 8); g.translate(0, -len / 2 - r, 0); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); parts.push(g.toNonIndexed()); };
+  const torso = new THREE.CapsuleGeometry(0.068, 0.2, 3, 10); torso.scale(1.15, 1, 0.8); torso.translate(0, 0.47, 0); parts.push(torso.toNonIndexed());
+  const head = new THREE.SphereGeometry(0.06, 12, 8); head.translate(0, 0.69, 0.005); parts.push(head.toNonIndexed());
+  limb(0.03, 0.23, -0.045, 0.33, 0, 0.32); limb(0.03, 0.23, 0.045, 0.33, 0, -0.28);   // ноги в шаге
+  limb(0.022, 0.19, -0.098, 0.57, 0, -0.35, -0.08); limb(0.022, 0.19, 0.098, 0.57, 0, 0.3, 0.08);   // руки на отмахе
+  const g = mergeGeometries(parts); g.computeVertexNormals(); return g; })();
 const personMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, emissive: 0xffffff, emissiveIntensity: 0.14 });
 personMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance *= vColor;\n#endif'); };
 const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
@@ -1016,7 +1027,20 @@ const sparkGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, colo
 sparkGlow.scale.setScalar(6);
 const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(1.6, 0.8, 0.25), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 const sparkPool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMat); sparkPool.rotation.x = -Math.PI / 2; sparkPool.renderOrder = 3;
-sparkG.add(sparkCore, sparkShell, sparkGlow); scene.add(sparkPool);
+const flameMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uI: { value: 1 }, uUp: { value: new THREE.Vector2(0, 1) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 mv = modelViewMatrix*vec4(0., 0., 0., 1.); mv.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `uniform float uT, uI; uniform vec2 uUp; varying vec2 vP;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+    void main(){ float r = length(vP); vec2 d = vP / max(r, 1e-4); float up = dot(d, uUp);   // огонь по краю шара, языки тянутся вверх
+      float a = atan(vP.y, vP.x);
+      float fl = n(vec2(a * 3.2, r * 4.5 - uT * 5.5)) * .65 + n(vec2(a * 7.1 + 3., r * 9. - uT * 8.)) * .35;
+      float reach = 1.08 + (.28 + .3 * max(up, 0.)) * fl;
+      float m = smoothstep(.93, 1.02, r) * (1. - smoothstep(reach - .18, reach, r));
+      vec3 col = mix(vec3(1., .3, .03), vec3(1., .72, .25), smoothstep(reach, 1., r));
+      gl_FragColor = vec4(col * m * (1.1 + .6 * max(up, 0.)) * uI, 1.); }` });
+const sparkFlame = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), flameMat); sparkFlame.scale.setScalar(SPARK_R * 1.02); sparkFlame.renderOrder = 4; sparkFlame.userData.vzPart = 'языки пламени';
+sparkG.add(sparkCore, sparkShell, sparkGlow); scene.add(sparkPool); scene.add(sparkFlame);
 // хвост падения и след
 const TRAIL_N = 40;
 const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3)); trailGeo.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2), 1));
@@ -1268,7 +1292,7 @@ const rig3 = keyed([
   kf(6.3, at(O, E, 28.5, PSIDE, -3.5, 17.5), [E.x * 9 + PSIDE.x * -2, 0.8, E.z * 9 + PSIDE.z * -2], 38, 0.008),
   kf(7.6, at(O, E, 25.5, PSIDE, -5.5, 21.5), [E.x * 9 + PSIDE.x * -1, 1.0, E.z * 9 + PSIDE.z * -1], 35, 0.007),
 ]);
-const rig4base = keyed([kf(7.2, at(O, E, 25.8, PSIDE, -5.3, 21.0), [0, 0, 0], 35), kf(7.7, at(O, E, 24.5, PSIDE, -4.0, 16.5), [0, 0, 0], 35), kf(8.1, at(O, E, 19.5, PSIDE, -1.0, 7.0), [0, 0, 0], 35)]);
+const rig4base = keyed([kf(7.2, at(O, E, 25.8, PSIDE, -5.3, 21.0), [0, 0, 0], 35), kf(7.7, at(O, E, 24.5, PSIDE, -4.0, 15.5), [0, 0, 0], 35), kf(8.1, at(O, E, 21.5, PSIDE, -2.0, 11.0), [0, 0, 0], 35)]);
 const rig4 = t => {
   const base = rig4base(t);
   const s = sp(Math.max(t, 7.06)); const ground = new V3(I0.x, 0.8, I0.z);
@@ -1284,7 +1308,7 @@ const rig5 = t => {
   const r = lerp(Math.hypot(st.x - c.x, st.z - c.z), 6.2, s5(7.95, 8.8, t)), h = lerp(st.y, 2.0, s5(7.95, 8.8, t));
   return { pos: new V3(c.x + Math.cos(a) * r, h, c.z + Math.sin(a) * r), look: c.clone().add(new V3(0, 0.4 * (1 - u), 0)), mm: lerp(35, 40, u), ap: 0.011, roll: THREE.MathUtils.degToRad(-6) * Math.sin(u * Math.PI) };
 };
-const RIG6_D = monotone([9.13, 11.4, 11.95, 12.4, 13.2], [10.5, 6.0, 5.8, 4.2, 2.6]);
+const RIG6_D = monotone([9.05, 11.4, 11.95, 12.4, 13.2], [8.0, 6.0, 5.8, 4.2, 2.6]);
 // искра катится на камеру, проносится мимо, камера разворачивается за ней
 const rig6 = t => {
   const u = s5(9.13, 13.2, t); const s = sp(t); const d = new V3(); SP.poly.dir(s.s, d, 2.5); if (t < T_SLOW_END) d.copy(E); const sd = new V3(-d.z, 0, d.x);
@@ -1298,9 +1322,9 @@ const rig8 = t => { const u = s5(15.1, 17.7, t); const s = sp(t); const d = SP.p
 const rig9 = t => { const u = s5(17.5, 20.7, t); return rel(t, lerp(8.0, 9.5, u), lerp(5.5, 7.8, u), lerp(-1.6, -1.2, u), 9.5, 0.3, 35, 0.01, THREE.MathUtils.degToRad(-3) * Math.sin(u * Math.PI)); };
 const rig10 = t => { const u = s5(20.5, 23.3, t); return rel(t, lerp(9.5, 4.8, u), lerp(7.8, 1.6, Math.pow(u, 0.8)), lerp(-1.2, -0.6, u), lerp(9.5, 6, u), lerp(0.3, 1.0, u), lerp(35, 28, u), 0.008); };
 const C1 = new V3(-29, 0, -29), C2 = new V3(29, 0, -29);
-const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(23.8, [-27.2, 22, -28.6], [0, 0, 0], 32), kf(24.5, [-28.3, 31, -29.0], [0, 0, 0], 34), kf(25.4, [-28.4, 32, -29.1], [0, 0, 0], 35), kf(27.3, [-21.5, 18, -29.6], [0, 0, 0], 35)]);   /* почти отвесно над минаретом: искру не закрывает ствол */
-const rig11 = t => { const k = rig11k(t); const s = sp(t); k.look = s.pos.clone().add(new V3(0, 0.5, 0)); k.ap = 0.008; k.up = UPY.clone().lerp(new V3(1, 0, 0), s5(23.5, 24.3, t) * (1 - s5(26.4, 27.2, t))).normalize(); k.roll = THREE.MathUtils.degToRad(-8) * Math.sin(s5(23.1, 27.3, t) * Math.PI); return k; };
-const rig12k = keyed([kf(27.1, [-21.5, 18, -29.6], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
+const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(24.2, [-27.2, 18, -28.6], [0, 0, 0], 32), kf(24.9, [-28.3, 29, -29.0], [0, 0, 0], 34), kf(25.6, [-28.6, 31, -29.1], [0, 0, 0], 35), kf(27.3, [-31.0, 15, -29.4], [0, 0, 0], 35)]);   /* почти отвесно над минаретом: искру не закрывает ствол */
+const rig11 = t => { const k = rig11k(t); const s = sp(t); k.look = s.pos.clone().add(new V3(0, 0.5, 0)); k.ap = 0.008; k.up = UPY.clone().lerp(new V3(1, 0, 0), s5(23.5, 24.3, t) * (1 - s5(26.4, 27.2, t))).normalize(); k.roll = 0; return k; };   /* без крена: камера уходит в вид сверху */
+const rig12k = keyed([kf(27.1, [-31.0, 15, -29.4], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
 const rig12 = t => { const k = rig12k(t); const s = sp(t); const u = sstep(27.1, 31.8, t); k.look = s.pos.clone().lerp(new V3(8, 0, -16), u * 0.05); k.ap = 0.012; return k; };   /* общий план: сильная глубина резкости, как у снимка макета */
 const rig13 = t => {
   const s = sp(t); const target = s.pos.clone().add(new V3(-6.5, 5.0, -0.8)); const u = s5(31.6, 34.8, t);
@@ -1311,12 +1335,13 @@ const rig14 = t => { const u = s5(34.6, 37.48, t); const s = sp(t); const d = SP
   const pos = s.pos.clone().addScaledVector(d, -lerp(6.5, 5.2, u)).addScaledVector(sd, -lerp(2.0, 1.4, u)).add(new V3(0, lerp(5.0, 11.0, up), 0));
   return { pos, look: s.pos.clone().addScaledVector(d, lerp(2.2, 3.2, u)).add(new V3(0, 0.3, 0)), mm: lerp(40, 35, up), ap: 0.009, roll: 0 }; };
 const rig15 = t => { const u = s5(37.0, 39.8, t); const s = sp(t);
-  return { pos: C2.clone().add(new V3(lerp(-5, -7, u), lerp(19, 21, u), lerp(-6, -8, u))), look: C2.clone().lerp(s.pos, 0.5).add(new V3(0, 0.5, 0)), mm: 35, ap: 0.012, roll: 0 }; };
+  return { pos: C2.clone().add(new V3(lerp(-8, -10, u), lerp(11, 13, u), lerp(-7, -9, u))), look: C2.clone().lerp(s.pos, 0.6).add(new V3(0, 1.5, 0)), mm: 35, ap: 0.012, roll: 0 }; };
 const rig16 = t => { const u = s5(39.6, 44.2, t); const r = rel(t, lerp(7.5, 5.6, u), lerp(5.0, 2.4, u), lerp(0.4, 0.1, u), 6, 0.8, lerp(30, 28, u), 0.008); r.look.lerp(new V3(0, 3, 0), 0.35 * u); return r; };
 const rig17k = keyed([
   kf(44.0, [9.6, 3.4, -11.8], [0, 2.5, 0], 28),
-  kf(45.1, [E.x * 3 + PSIDE.x * 5, 34, E.z * 3 + PSIDE.z * 5], [0, 0.6, 0], 30),   /* выше и ближе к центру: кольцо площади не закрыто куполом */
-  kf(46.2, [E.x * 4, 38, E.z * 4], [0, 0.3, 0], 30),
+  kf(44.7, [E.x * 5 + PSIDE.x * 8, 15, E.z * 5 + PSIDE.z * 8], [0, 1.5, 0], 29),
+  kf(45.5, [E.x * 3 + PSIDE.x * 5, 29, E.z * 3 + PSIDE.z * 5], [0, 0.6, 0], 30),   /* выше и ближе к центру: кольцо площади не закрыто куполом */
+  kf(46.3, [E.x * 4, 32, E.z * 4], [0, 0.3, 0], 30),
   kf(47.3, [E.x * 15.2, 9.0, E.z * 15.2], [E.x * 4.8, 4.6, E.z * 4.8], 28),
   kf(47.8, [E.x * 15.6, 8.0, E.z * 15.6], [E.x * 4.5, 5.0, E.z * 4.5], 28),
 ]);
@@ -1328,13 +1353,13 @@ const rig19k = keyed([
   kf(49.2, [E.x * 22, 13, E.z * 22], [0, 2.5, 0], 44, 0.009),
   kf(50.4, [E.x * 25, 31, E.z * 25 + 3], [0, 0.5, 2], 42, 0.008),
   kf(51.6, [E.x * 26, 47, E.z * 26 + 6], [0, 0, 4], 40, 0.006),
-  kf(52.5, [-3, 115, 8], [0, 0, 9], 40, 0.003),   /* ниже и по центру: видно, как дома уходят в доску */
+  kf(52.5, [-3, 95, 4], [0, 0, 5], 40, 0.003),   /* ниже и по центру: видно, как дома уходят в доску; край стола не в кадре */
   kf(53.4, [0, 240, 26], [0, 0, 28], 40, 0.001),
-  kf(54.1, [0, 406.8, 88], [0, 0, 88], 40, 0.0005),
+  kf(54.1, [0, 406.8, 92], [0, 0, 92], 40, 0.0005),
 ]);
 const rig19 = t => { const k = rig19k(t); k.up = UPY.clone().lerp(new V3(0, 0, -1), s5(49.6, 52.6, t)).normalize(); return k; };
-const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 88), look: new V3(0, 0, 88), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
-const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.33, rig5], [9.13, 13.2, rig6], [12.3, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
+const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 92), look: new V3(0, 0, 92), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
+const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.85, rig5], [9.05, 13.2, rig6], [12.3, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
   [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 44.4, rig16], [44.2, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
 function camAt(t) {
   let a = -1, b = -1;
@@ -1421,10 +1446,10 @@ function setupTexts() {
   });
   // финальная карточка на столе
   const flat = (cx, cz, frac) => (tx) => { tx.group.position.set(cx, TABLE_Y + tx.depth * 0.5 + 0.05, cz); tx.group.rotation.set(-Math.PI / 2, 0, 0); tx.group.scale.setScalar(frac * 200 / Math.max(tx.width * tx.st.size, 0.001)); };
-  new Txt({ name: 'Финал: talab', text: 'talab', font: 'Inter Black', t0: 54.46, t1: 99, place: flat(0, 64, 0.40), emit: 1.0, depth: 0.16, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.92, t1: 99, place: flat(0, 94, 0.62), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 55.38, t1: 99, place: flat(0, 121, 0.74), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.85, t1: 99, place: flat(0, 140, 0.6), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: talab', text: 'talab', font: 'Inter Black', t0: 54.46, t1: 99, place: flat(0, 68, 0.40), emit: 1.0, depth: 0.16, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.92, t1: 99, place: flat(0, 98, 0.62), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 55.38, t1: 99, place: flat(0, 125, 0.74), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.85, t1: 99, place: flat(0, 144, 0.6), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
   for (const tx of texts) tx.build();
 }
 
@@ -1449,7 +1474,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   const s = sparkState(t, SPK);
   sparkG.visible = s.vis > 0.001; sparkG.position.copy(s.pos); sparkG.quaternion.copy(s.q);
   sparkG.scale.set(1 / Math.sqrt(s.squash), s.squash, 1 / Math.sqrt(s.squash)).multiplyScalar(Math.max(0.001, s.vis));
-  coreMat.uniforms.uT.value = w; coreMat.uniforms.uGain.value = S.spark * (1 + 1.5 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
+  coreMat.uniforms.uT.value = w; coreMat.uniforms.uGain.value = S.spark * 0.8 * (1 + 1.5 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
     sparkLight.position.copy(s.pos).add(new V3(0, 0.4, 0)); sparkLight.intensity = 55 * S.spark * s.vis * (t < 7.05 ? 0 : 1) * (1 + 2 * Math.exp(-Math.max(0, t - T_IMPACT) * 4) * (t > T_IMPACT ? 1 : 0));
   sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
   pathLine.material.uniforms.uS.value = t >= T_SLOW_END ? s.s : -10; pathLine.material.uniforms.uFade.value = 1 - sstep(48.4, 51.5, t);
@@ -1484,6 +1509,9 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uNeonP.value.copy(SIGN_POS); dustMat.uniforms.uNeonI.value = Math.min(1.2, neonFn(t) * 0.5) * (t < 47.5 ? 1 : 0); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
   dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = RH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 9.5) * s.vis); }
+  { sparkFlame.visible = s.vis > 0.01; sparkFlame.position.copy(s.pos); sparkFlame.scale.setScalar(SPARK_R * 1.02 * s.vis);
+    flameMat.uniforms.uT.value = w; flameMat.uniforms.uI.value = S.spark * (t < 7.05 ? 0 : 1) * (0.85 + 0.6 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
+    const ux = _v.set(0, 1, 0).applyQuaternion(camera.quaternion.clone().invert()); flameMat.uniforms.uUp.value.set(ux.x, ux.y).normalize(); }
   // тени: окно вокруг точки фокуса
   const fc = cam.focus; const span = clamp(cam.fd * 0.9, 14, 140);
   key.target.position.copy(fc); key.position.copy(fc).addScaledVector(ldir, 260);
