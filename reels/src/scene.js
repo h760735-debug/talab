@@ -1125,7 +1125,7 @@ const shock = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicM
 shock.rotation.x = -Math.PI / 2; shock.position.set(I0.x, 0.34, I0.z); shock.renderOrder = 3; scene.add(shock);
 // след удара: выжженная плитка с трещинами; трещины тлеют и остывают; пыль кольцом
 const scorchTex = (() => { const S2 = 256, c = document.createElement('canvas'); c.width = c.height = S2; const x = c.getContext('2d'); const r = rng(77);
-  const g = x.createRadialGradient(S2 / 2, S2 / 2, 0, S2 / 2, S2 / 2, S2 / 2); g.addColorStop(0, 'rgba(14,9,6,0.98)'); g.addColorStop(0.38, 'rgba(22,14,9,0.94)'); g.addColorStop(0.6, 'rgba(30,20,12,0.6)'); g.addColorStop(0.8, 'rgba(30,20,12,0.18)'); g.addColorStop(1, 'rgba(30,20,12,0)'); x.fillStyle = g; x.fillRect(0, 0, S2, S2);
+  const g = x.createRadialGradient(S2 / 2, S2 / 2, 0, S2 / 2, S2 / 2, S2 / 2); g.addColorStop(0, 'rgba(14,9,6,0.9)'); g.addColorStop(0.38, 'rgba(22,14,9,0.78)'); g.addColorStop(0.6, 'rgba(30,20,12,0.45)'); g.addColorStop(0.8, 'rgba(30,20,12,0.18)'); g.addColorStop(1, 'rgba(30,20,12,0)'); x.fillStyle = g; x.fillRect(0, 0, S2, S2);
   const cr = document.createElement('canvas'); cr.width = cr.height = S2; const y = cr.getContext('2d'); y.lineCap = 'round';
   for (let i = 0; i < 13; i++) { let a = i / 13 * Math.PI * 2 + r() * 0.4, px = S2 / 2 + Math.cos(a) * 18, py = S2 / 2 + Math.sin(a) * 18, len = 50 + r() * 70, w = 3.2;
     y.beginPath(); y.moveTo(px, py); for (let d = 0; d < len; d += 9) { a += (r() - 0.5) * 0.7; px += Math.cos(a) * 9; py += Math.sin(a) * 9; y.lineTo(px, py); y.lineWidth = w; w = Math.max(0.8, w * 0.9); }
@@ -1308,7 +1308,7 @@ class Txt {
     }
     const op = 1 - out;
     for (const m of [this.mFace, this.mSide, this.aFace, this.aSide]) m.opacity = op;
-    if (this.shade) this.shade.material.opacity = 0.7 * sat((t - this.t0) / 0.35) * op;
+    if (this.shade) this.shade.material.opacity = 0.84 * sat((t - this.t0) / 0.35) * op;   /* надпись читается и над светящимся куполом */
     const ig = this.ignite ? this.ignite(t) : 1;
     this.mFace.emissiveIntensity = this.emit * ig; this.mSide.emissiveIntensity = this.emit * this.sideEmit * ig;
     this.aFace.emissiveIntensity = this.accentFixed ? 1 : this.emit * 1.1 * ig; this.aSide.emissiveIntensity = this.accentFixed ? 1 : this.emit * 0.3 * ig;
@@ -1492,7 +1492,7 @@ function setupTexts() {
     scene.add(gate); props.push({ obj: gate, base: 0, h: 6, sinkT: sinkT(c.x, c.z, 900 + i), riseT: [12.92, 17.54, 20.31][i], dropT: tg + 0.35 });   /* пропустив искру, ворота уходят в асфальт */   // встают на долях музыки за ~1,4 с до проезда искры
     const riseT = [12.92, 17.54, 20.31][i];
     const tx = new Txt({ name: 'Ворота: ' + w.toLowerCase(), text: w, t0: riseT - 0.05, t1: 26.5, emit: 2.0, stagger: 0.0, letterIn: 0.01, size: 1.0, depth: 0.22,
-      place: (tx) => { const sc = 0.64 * Math.min(1, (BW - 0.4) / (tx.width * tx.st.size)); tx.group.scale.setScalar(sc);   /* слово целиком в вертикальном кадре на подлёте */ tx.group.position.set(0, 3.58 + tx.size * 0.36 * sc * tx.st.size, 0); tx.group.rotation.set(0, 0, 0); },
+      place: (tx) => { const sc = 0.56 * Math.min(1, (BW - 0.4) / (tx.width * tx.st.size)); tx.group.scale.setScalar(sc);   /* слово целиком в вертикальном кадре на подлёте */ tx.group.position.set(0, 3.58 + tx.size * 0.36 * sc * tx.st.size, 0); tx.group.rotation.set(0, 0, 0); },
       ignite: (t) => (0.08 + 1.4 * sstep(tg - 0.05, tg + 0.05, t) + 1.6 * Math.exp(-Math.max(0, t - tg) * 4) * (t > tg ? 1 : 0)) * S.gates });
     gate.add(tx.group);   // слово встаёт из асфальта вместе с воротами
     gateTexts.push(tx);
@@ -1533,7 +1533,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = 0.55 * s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
   pathLine.material.uniforms.uS.value = t >= T_SLOW_END ? s.s : -10; pathLine.material.uniforms.uFade.value = 1 - sstep(48.4, 51.5, t);
   { const dw = w - W_IMPACT, on = t > T_IMPACT && t < 52.6;   // след удара и пыль
-    scorch.visible = on && t < 48.6; scorch.material.opacity = sat(dw / 0.01) * (1 - s5(47.9, 48.5, t));   /* к открытию дверей след удара гаснет в свете площади */
+    scorch.visible = on && t < 47.5; scorch.material.opacity = sat(dw / 0.01) * (1 - s5(46.6, 47.4, t));   /* у входа к приходу искры чисто */   /* к открытию дверей след удара гаснет в свете площади */
     cracksGlow.visible = on && dw < 3; cracksGlow.material.opacity = sat(dw / 0.008) * Math.exp(-Math.max(0, dw) * 1.6) * S.impact;
     for (const d of impactDust) { const e = 1 - Math.exp(-Math.max(0, dw) * 11 * d.sp), r = 0.95 + 2.6 * e; d.m.visible = t > T_IMPACT && dw < 1.6;
       d.m.position.set(I0.x + Math.cos(d.a) * r, 0.45 + 0.75 * e, I0.z + Math.sin(d.a) * r); d.m.scale.setScalar(0.9 + 2.1 * e); d.m.material.opacity = 0.42 * sat(dw / 0.006) * Math.pow(1 - sat(dw / 1.6), 1.4); } }
