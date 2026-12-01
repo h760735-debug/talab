@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { Font } from 'three/addons/loaders/FontLoader.js';
 import { TTFLoader } from 'three/addons/loaders/TTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const FPS = 30, FRAMES = 1800, W = 1080, H = 1920, DUR = FRAMES / FPS;
 const Q = new URLSearchParams(location.search);
@@ -559,11 +559,16 @@ for (const zz of [-29 - 2.85, -29 + 2.85]) for (let x = -25.5; x <= 25.5; x += 1
 for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; if (Math.abs(Math.cos(a - Math.PI * 1.25)) > 0.93) continue; if (Math.hypot(Math.cos(a) * 8.9 - I0.x, Math.sin(a) * 8.9 - I0.z) < 3.0) continue; /* не заслонять удар искры */ trees.push({ x: Math.cos(a) * 8.9, z: Math.sin(a) * 8.9, r: 0.42, h: 0.8 }); }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); });
 const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 0.7 });
-const crownGeo = (() => { const parts = [[0, 0, 0, 1], [0.45, 0.25, 0.1, 0.72], [-0.35, 0.3, -0.3, 0.68], [0.05, 0.55, 0.38, 0.6], [-0.2, -0.15, 0.42, 0.62]].map(([x, y, z, r]) => { const g = new THREE.IcosahedronGeometry(r, 2); g.translate(x, y, z); return g; }); const g = mergeGeometries(parts); g.scale(0.82, 0.82, 0.82); return g; })();
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 });
+const crownGeo = (() => {   // одна бугристая масса листвы вместо слепленных шаров
+  let g = new THREE.IcosahedronGeometry(1, 4); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); const p = g.attributes.position, v = new V3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize();
+    const n = 0.2 * Math.sin(v.x * 4.1 + 1.3) * Math.sin(v.y * 3.7 + 0.4) * Math.sin(v.z * 4.4 + 2.1) + 0.06 * Math.sin(v.x * 7.3 + v.z * 5.9) * Math.sin(v.y * 6.7 + 1.7);
+    const r = 1 + n; v.multiplyScalar(r); if (v.y < -0.35) v.y = -0.35 + (v.y + 0.35) * 0.55; p.setXYZ(i, v.x * 0.98, v.y * 0.92 + 0.12, v.z * 0.98); }
+  g.computeVertexNormals(); g.scale(0.9, 0.9, 0.9); return g; })();
 const crowns = new THREE.InstancedMesh(crownGeo, treeMat, trees.length);
-trees.forEach((tr, i) => crowns.setColorAt(i, new THREE.Color().setHSL(0.27 + hash1(i * 3.3) * 0.08, 0.32 + hash1(i * 1.1) * 0.15, 0.32 + hash1(i * 7.9) * 0.12)));
-const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.05, 1, 6), trunkMat, trees.length);
+trees.forEach((tr, i) => crowns.setColorAt(i, new THREE.Color().setHSL(0.24 + hash1(i * 3.3) * 0.07, 0.2 + hash1(i * 1.1) * 0.12, 0.2 + hash1(i * 7.9) * 0.09)));
+const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.038, 1, 8), trunkMat, trees.length);
 for (const m of [crowns, trunks]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
 crowns.userData.vz = 'Деревья'; trunks.userData.vz = 'Деревья';
 function setTreeMatrices(t) {
@@ -591,6 +596,10 @@ const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x222833, roughness:
 const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.03, 0.045, 1, 6), lampPostMat, lamps.length);
 const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), lamps.length);
 for (const m of [posts, heads]) { m.frustumCulled = false; scene.add(m); }
+// пятна света фонарей на асфальте и тротуаре (мягкий круг, складывается со светом сцены)
+const POOL_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.35, '#9a9a9a'); g.addColorStop(0.7, '#2a2a2a'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, map: POOL_TEX, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), lamps.length);
+pools.frustumCulled = false; pools.renderOrder = 1; pools.userData.vz = 'Свет фонарей на асфальте'; scene.add(pools);
 posts.castShadow = true; posts.userData.vz = 'Фонари'; heads.userData.vz = 'Фонари';
 const _c = new THREE.Color(), _c2 = new THREE.Color();
 const LAMP_WARM = new THREE.Color(7.5, 4.6, 2.2), PLAZA_WARM = new THREE.Color(9, 5.6, 2.6);
@@ -604,10 +613,16 @@ function setLamps(t) {
     if (l.plaza) _c.setRGB(0.05, 0.05, 0.06).lerp(PLAZA_WARM, on);
     else _c.setRGB(l.cold ? 1.6 : 0.05, l.cold ? 2.0 : 0.05, l.cold ? 2.6 : 0.07).lerp(LAMP_WARM, on).multiplyScalar(dip * (1 + fl));
     heads.setColorAt(i, _c);
+    _p.set(l.x, 0.175 - sk, l.z); _s.set(3.0, 1, 3.0); pools.setMatrixAt(i, _m.compose(_p, _q, _s));
+    pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.05 : 0.065) * (sk > 0.3 ? 0 : 1)));
   });
   posts.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; heads.instanceColor.needsUpdate = true;
+  pools.instanceMatrix.needsUpdate = true; if (pools.instanceColor) pools.instanceColor.needsUpdate = true;
 }
 
+// чистая точка логотипа: в финале павильон сверху накрывается ровным оранжевым кругом фирменного цвета
+const logoDot = new THREE.Mesh(new THREE.CircleGeometry(10, 128).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.252, 0.285, 0.0007), transparent: true, opacity: 0, depthWrite: false, fog: false }));
+logoDot.position.y = 14; logoDot.renderOrder = 3; logoDot.userData.vz = 'Точка логотипа'; scene.add(logoDot);
 // ---------------------------------------------------------------- светящийся крест проспектов (логотип) и площадь
 function stadium(len, r) { const s = new THREE.Shape(); s.moveTo(-len / 2, -r); s.lineTo(len / 2, -r); s.absarc(len / 2, 0, r, -Math.PI / 2, Math.PI / 2, false); s.lineTo(-len / 2, r); s.absarc(-len / 2, 0, r, Math.PI / 2, Math.PI * 1.5, false); return s; }
 const xMat = new THREE.ShaderMaterial({
@@ -801,8 +816,15 @@ for (const sd of [-1, 1]) { const pivot = new THREE.Object3D(); pivot.position.s
   const leaf = new THREE.Mesh(new RoundedBoxGeometry(1.04, 3.3, 0.09, 2, 0.02), woodMat); leaf.position.set(-sd * 0.52, 1.65, 0); leaf.castShadow = true; leaf.userData.vzPart = 'дверь'; pivot.add(leaf); pavParts.push(leaf);
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 8, 20), brass); handle.position.set(-sd * 0.92, 1.55, 0.07); handle.userData.vzPart = 'ручки'; pivot.add(handle);
   doors.push({ pivot, sd }); }
-const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 3.3), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.2, 0.8), transparent: true, opacity: 0, depthWrite: false }));
-doorGlow.position.set(0, 1.65, PD / 2 - 0.935); portal.add(doorGlow);
+// за дверью — освещённый рынок: тёплый свет от пола, силуэты людей, подвесные лампы
+const doorTex = canvasTex(256, 400, (x, w, h) => {
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5a2508'); g.addColorStop(0.45, '#c86a1c'); g.addColorStop(0.8, '#f6b04a'); g.addColorStop(1, '#ffe0a0'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  const r = x.createRadialGradient(w / 2, h * 0.82, 4, w / 2, h * 0.82, w * 0.75); r.addColorStop(0, 'rgba(255,240,200,0.9)'); r.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = r; x.fillRect(0, 0, w, h);
+  const rr = rng(77); for (let i = 0; i < 9; i++) { const px = w * (0.06 + rr() * 0.88), py = h * (0.08 + rr() * 0.1); x.fillStyle = 'rgba(255,245,210,0.95)'; x.beginPath(); x.arc(px, py, 4 + rr() * 3, 0, 7); x.fill(); x.fillStyle = 'rgba(70,30,6,0.6)'; x.fillRect(px - 0.8, 0, 1.6, py); }
+  for (let i = 0; i < 7; i++) { const px = w * (0.08 + rr() * 0.84), sc = 0.7 + rr() * 0.5, by = h * (0.97 - rr() * 0.06); x.fillStyle = `rgba(${40 + rr() * 30},${16 + rr() * 10},4,${0.55 + rr() * 0.25})`; x.beginPath(); x.ellipse(px, by - 55 * sc, 13 * sc, 46 * sc, 0, 0, 7); x.fill(); x.beginPath(); x.arc(px, by - 112 * sc, 11 * sc, 0, 7); x.fill(); }
+});
+const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 3.48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.2, 1.0), map: doorTex, transparent: true, opacity: 0, depthWrite: false }));
+doorGlow.position.set(0, 1.6, PD / 2 - 0.935); portal.add(doorGlow);
 // гульдаста — угловые колонны с фонариками
 for (const sd of [-1, 1]) { const g = new THREE.Group(); g.position.set(sd * (PW / 2 - 0.05), 0, PD / 2 - 0.15); portal.add(g);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, PH + 0.5, 24), ganch); col.position.y = (PH + 0.5) / 2; g.add(col);
@@ -813,7 +835,7 @@ for (const sd of [-1, 1]) { const g = new THREE.Group(); g.position.set(sd * (PW
 // подложка вывески
 const signBack = new THREE.Mesh(new RoundedBoxGeometry(3.9, 0.95, 0.07, 2, 0.02), new THREE.MeshStandardMaterial({ color: 0x070a18, roughness: 0.35, metalness: 0.4 }));
 signBack.position.set(0, 6.4, PD / 2 + 0.17); signBack.userData.vzPart = 'вывеска'; portal.add(signBack);
-const neonLight = new THREE.PointLight(0xff8a2a, 0, 14, 2); neonLight.position.set(0, 6.4, PD / 2 + 1.1); portal.add(neonLight);
+const neonLight = new THREE.PointLight(0xff8a2a, 0, 8, 2);   /* дальше 8 см неон не светит: без «второй искры» на дороге */ neonLight.position.set(0, 6.4, PD / 2 + 1.1); portal.add(neonLight);
 portal.updateMatrixWorld(true);
 const SIGN_POS = new V3(0, 6.4, PD / 2 + 0.2).applyMatrix4(portal.matrixWorld);
 // скамейки на площади
@@ -884,7 +906,9 @@ for (let j = 0; j < NF; j++) { const u = j / NF; followers.push({ d: 0.3 + 6.2 *
 const NS = 1100, streams = [];
 for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(j * 2.71) * 30, v: 6 + hash1(j * 1.33) * 5, lat: (hash1(j * 8.11) - 0.5) * 2 * (BH - 0.35), b: 0.7 + hash1(j * 4.4) * 0.6 }); }
 const NP = walkers.length + NF + NS;
-const people = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), NP);
+const people = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), NP);
+const _xAx = new V3(1, 0, 0), _pq = new THREE.Quaternion(), _pd = new V3();
+function streak(dir, sgn, r, el) { _pd.copy(dir).multiplyScalar(sgn); _pd.y = 0; if (_pd.lengthSq() < 1e-6) _pd.set(1, 0, 0); _pq.setFromUnitVectors(_xAx, _pd.normalize()); return _m.compose(_p, _pq, _s.set(r * el, r, r)); }
 people.frustumCulled = false; people.userData.vz = 'Люди-огоньки'; scene.add(people);
 people.setColorAt(0, _c.setRGB(1, 1, 1));
 const _v = new V3(), _v2 = new V3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -898,8 +922,9 @@ function setPeople(t, w) {
     wk.wp.poly.at(s, _p); wk.wp.poly.dir(s, _v);
     _p.x += -_v.z * wk.lat; _p.z += _v.x * wk.lat; _p.y = 0.32 + 0.03 * Math.sin(w * 9 + wk.s0);
     const a = fadeEnd * cr; if (a <= 0.001) { people.setMatrixAt(k, ZERO); k++; continue; }
-    people.setMatrixAt(k, _m.compose(_p, _q.identity(), _s.setScalar(0.075 * Math.sqrt(a))));
-    people.setColorAt(k, _c.setRGB(2.2, 2.4, 2.9).multiplyScalar(wk.b)); k++;
+    people.setMatrixAt(k, streak(_v, Math.sign(wk.v), 0.034 * Math.sqrt(a), 2.8 + Math.abs(wk.v) * 0.9));
+    { const h = hash1(wk.s0 * 3.7); if (h < 0.55) _c.setRGB(1.05, 0.82, 0.55); else if (h < 0.85) _c.setRGB(0.62, 0.78, 1.1); else _c.setRGB(1.15, 0.6, 0.28); }
+    people.setColorAt(k, _c.multiplyScalar(wk.b)); k++;
   }
   for (const f of followers) {
     const a = sstep(f.J, f.J + 0.8, t) * cr * (t > 10.4 ? 1 : 0);
@@ -909,8 +934,9 @@ function setPeople(t, w) {
     const merge = 1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t));
     const lat = f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob);
     _p.x += -_v.z * lat; _p.z += _v.x * lat; _p.y = 0.34;
-    people.setMatrixAt(k, _m.compose(_p, _q.identity(), _s.setScalar(0.08 * Math.sqrt(a * fadeEnd))));
-    people.setColorAt(k, _c.setRGB(3.0, 2.7, 2.2).multiplyScalar(f.b)); k++;
+    { const spd = Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10); people.setMatrixAt(k, streak(_v, 1, 0.036 * Math.sqrt(a * fadeEnd), 2.8 + Math.min(5, spd * 0.9))); }
+    { const h = hash1(f.wob * 7.1); if (h < 0.6) _c.setRGB(1.25, 0.95, 0.6); else if (h < 0.85) _c.setRGB(0.75, 0.9, 1.25); else _c.setRGB(1.35, 0.72, 0.32); }
+    people.setColorAt(k, _c.multiplyScalar(f.b)); k++;
   }
   for (const st of streams) {
     const a = sstep(T_IGNITE + 0.2, T_IGNITE + 1.2, t) * fadeEnd * cr;
@@ -919,8 +945,8 @@ function setPeople(t, w) {
     const u = 39.5 - (((st.s0 + st.v * Math.max(0, t - T_IGNITE)) % L) + L) % L;   // от края к центру
     const fade = sstep(10.2, 13, u) * sstep(39.5, 36.5, u);
     _p.set(sx * R2 * u, 0.3, sz * R2 * u); _p.x += -sz * R2 * st.lat; _p.z += sx * R2 * st.lat;
-    people.setMatrixAt(k, _m.compose(_p, _q.identity(), _s.setScalar(0.085 * Math.sqrt(a * fade))));
-    people.setColorAt(k, _c.setRGB(3.2, 3.1, 2.9).multiplyScalar(st.b)); k++;
+    { _v.set(-sx * R2, 0, -sz * R2); people.setMatrixAt(k, streak(_v, 1, 0.06 * Math.sqrt(a * fade), 4.0)); }
+    people.setColorAt(k, _c.setRGB(2.2, 2.0, 1.7).multiplyScalar(st.b)); k++;
   }
   people.instanceMatrix.needsUpdate = true; if (people.instanceColor) people.instanceColor.needsUpdate = true;
 }
@@ -933,18 +959,19 @@ const coreMat = new THREE.ShaderMaterial({
   fragmentShader: `uniform float uT, uGain; varying vec3 vN; varying vec3 vP; varying vec3 vV;
     float h3(vec3 p){ p = fract(p*.3183099 + .1); p *= 17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
     float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(mix(mix(h3(i), h3(i+vec3(1,0,0)), f.x), mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y), mix(mix(h3(i+vec3(0,0,1)), h3(i+vec3(1,0,1)), f.x), mix(h3(i+vec3(0,1,1)), h3(i+vec3(1,1,1)), f.x), f.y), f.z); }
-    void main(){ vec3 p = normalize(vP)*2.2; vec3 q = p + vec3(n3(p*1.3 + uT*.4), n3(p*1.3 + 7.1 - uT*.3), n3(p*1.3 + 3.7))*1.6;
-      float n = n3(q*1.9 + uT*.5)*.55 + n3(q*4.3 - uT*.8)*.3 + n3(q*9.1 + uT*1.2)*.15;
+    void main(){ vec3 p = normalize(vP)*2.2; vec3 q = p + vec3(n3(p*1.3 + uT*.8), n3(p*1.3 + 7.1 - uT*.6), n3(p*1.3 + 3.7 + uT*.3))*1.7;
+      float n = n3(q*1.9 + uT*1.0)*.55 + n3(q*4.3 - uT*1.6)*.3 + n3(q*9.1 + uT*2.4)*.15;
+      float vein = pow(1. - abs(n3(q*3.1 - uT*.9)*2. - 1.), 12.);   // раскалённые жилы плазмы
       float fr = pow(1. - max(dot(normalize(vN), normalize(vV)), 0.), 2.5);
-      vec3 deep = vec3(.75, .16, .01), mid = vec3(1., .42, .05), hot = vec3(1., .72, .28);
-      vec3 c = mix(deep, mid, smoothstep(.3, .58, n)); c = mix(c, hot, smoothstep(.6, .82, n));
+      vec3 deep = vec3(.42, .07, .005), mid = vec3(1., .36, .04), hot = vec3(1., .8, .45);
+      vec3 c = mix(deep, mid, smoothstep(.28, .6, n)); c = mix(c, hot, smoothstep(.62, .85, n));
       float core = 1. - fr;
-      c *= (1.1 + 2.1*n) * (.75 + .55*core);
+      c *= (0.6 + 2.0*n) * (.7 + .55*core); c += vec3(1., .62, .25) * vein * 1.3;
       c += vec3(1., .55, .15)*fr*1.6;
       gl_FragColor = vec4(c*uGain, 1.); }`,
 });
 const sparkCore = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R * 0.96, 64, 40), coreMat); sparkCore.userData.vzPart = 'ядро';
-const sparkShell = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R, 64, 40), new THREE.MeshPhysicalMaterial({ color: 0xff9a40, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 2.2 }));
+const sparkShell = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R, 64, 40), new THREE.MeshPhysicalMaterial({ color: 0xff9a40, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.07, depthWrite: false, envMapIntensity: 1.4 }));
 sparkShell.userData.vzPart = 'стеклянная оболочка';
 function radialTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); stops.forEach(([o, col]) => g.addColorStop(o, col)); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,220,160,0.7)'], [0.35, 'rgba(255,140,40,0.22)'], [1, 'rgba(255,90,10,0)']]);
@@ -956,11 +983,13 @@ sparkG.add(sparkCore, sparkShell, sparkGlow); scene.add(sparkPool);
 // хвост падения и след
 const TRAIL_N = 40;
 const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3)); trailGeo.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2), 1));
+{ const v = new Float32Array(TRAIL_N * 2); for (let i = 0; i < TRAIL_N; i++) { v[i * 2] = 1; v[i * 2 + 1] = -1; } trailGeo.setAttribute('aV', new THREE.BufferAttribute(v, 1)); }
 { const idx = []; for (let i = 0; i < TRAIL_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } trailGeo.setIndex(idx); }
 const trail = new THREE.Mesh(trailGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
   uniforms: { uGain: { value: 1 } },
-  vertexShader: `attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
-  fragmentShader: `uniform float uGain; varying float vA; void main(){ gl_FragColor = vec4(vec3(1., .62, .22)*vA*3.*uGain, 1.); }` }));
+  vertexShader: `attribute float aA, aV; varying float vA, vV; void main(){ vA = aA; vV = aV; gl_Position = projectionMatrix*viewMatrix*vec4(position,1.); }`,
+  fragmentShader: `uniform float uGain; varying float vA, vV; void main(){ float e = pow(max(0., 1. - abs(vV)), 1.6);   // мягкие края, без жёсткого клина
+    gl_FragColor = vec4(vec3(1., .55, .18)*vA*e*2.6*uGain, 1.); }` }));
 trail.frustumCulled = false; trail.userData.vz = 'След искры'; scene.add(trail);
 const TS1 = SparkTmp(), TS2 = SparkTmp(), _side = new V3();
 function setTrail(t, camPos) {
@@ -970,9 +999,10 @@ function setTrail(t, camPos) {
     sparkState(tt, TS1);
     const p = TS1.pos; const view = _v.subVectors(camPos, p).normalize();
     const nxt = sparkState(tt - 0.01, TS2).pos; const tan = _v2.subVectors(p, nxt).normalize();
-    _side.crossVectors(tan, view).normalize().multiplyScalar(SPARK_R * 0.75 * (1 - u) * TS1.vis);
+    _side.crossVectors(tan, view).normalize().multiplyScalar(SPARK_R * 0.62 * (1 - u * 0.85) * TS1.vis);
     pos.set([p.x + _side.x, p.y + _side.y, p.z + _side.z, p.x - _side.x, p.y - _side.y, p.z - _side.z], i * 6);
-    const a = (1 - u) * (1 - u) * TS1.vis * (t < T_IMPACT ? 1 : sat(TS1.speed / 10)) * (t > T_IMPACT && t < T_SLOW_END ? 0 : 1);
+    const along = Math.abs(tan.dot(view));   // камера смотрит вдоль движения — ленту не видно ребром, гасим
+    const a = (1 - u) * (1 - u) * TS1.vis * (t < T_IMPACT ? 1 : sat((TS1.speed - 3) / 9)) * (t > T_IMPACT && t < T_SLOW_END ? 0 : 1) * (1 - sstep(0.5, 0.9, along));
     aa[i * 2] = a; aa[i * 2 + 1] = a;
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.aA.needsUpdate = true;
@@ -998,36 +1028,46 @@ shock.rotation.x = -Math.PI / 2; shock.position.set(I0.x, 0.34, I0.z); shock.ren
 
 // ---------------------------------------------------------------- искры (частицы)
 const bursts = [];
-function addBurst(wT, pos, n, sp, up, life, seed, col = [4, 2.2, 0.8], kick = null) { bursts.push({ wT, pos: pos.clone(), n, sp, up, life, seed, col, kick }); }
+function addBurst(wT, pos, n, sp, up, life, seed, col = [4, 2.2, 0.8], kick = null, opt = {}) { bursts.push({ wT, pos: pos.clone(), n, sp, up, life, seed, col, kick, grav: opt.grav ?? 1, drag: opt.drag ?? 1.8, sz: opt.sz ?? 1, maxLife: life[1] }); }
 addBurst(W_IMPACT, new V3(I0.x, 0.25, I0.z), 300, [12, 70], 0.55, [0.5, 1.3], 11, [2.6, 0.95, 0.18]);
 { // рывок искры на 12,0 с: из-под неё назад и вверх летят искры, как пыль из-под колёс
   const st = sparkState(12.02, SparkTmp()); const back = st.dir.clone().multiplyScalar(-1);
   addBurst(warpLookup(12.02), st.pos.clone().addScaledVector(back, 0.55).setY(0.12), 140, [8, 34], 0.6, [0.35, 0.8], 41, [2.6, 1.25, 0.3], back.multiplyScalar(1.0).add(new V3(0, 0.45, 0))); }
+{ // угольки: искра на ходу роняет крошечные искры — они взлетают и гаснут позади неё
+  const tmp = SparkTmp();
+  for (let t = 9.95; t < 47.8; t += 0.07) {
+    const st = sparkState(t, tmp); if (st.speed < 0.6) continue;
+    const back = st.dir.clone().multiplyScalar(-1);
+    addBurst(warpLookup(t), st.pos.clone().addScaledVector(back, 0.45).add(new V3(0, 0.25, 0)), 4, [1.5, 6], 0.9, [0.3, 0.75], 500 + Math.round(t * 100), [2.4, 0.95, 0.22], back.multiplyScalar(0.5).add(new V3(0, 0.6, 0)), { grav: -0.012, drag: 2.6, sz: 0.55 });
+  }
+}
 const NB_MAX = 900;
 const sparks = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }), NB_MAX);
 sparks.frustumCulled = false; sparks.userData.vz = 'Искры'; scene.add(sparks);
 sparks.setColorAt(0, _c.setRGB(1, 1, 1));
 const BURST_PRE = [];
-function prepBursts() { BURST_PRE.length = 0; for (const b of bursts) { const r = rng(b.seed * 977 + 13); const arr = []; for (let i = 0; i < b.n; i++) { const th = r() * Math.PI * 2, ph = Math.acos(lerp(1, -0.15, Math.pow(r(), b.up))); const v = lerp(b.sp[0], b.sp[1], Math.pow(r(), 1.6)); const vv = new V3(Math.sin(ph) * Math.cos(th) * v, Math.cos(ph) * v, Math.sin(ph) * Math.sin(th) * v); if (b.kick) vv.addScaledVector(b.kick, v); arr.push({ v: vv, life: lerp(b.life[0], b.life[1], r()), s: 0.03 + r() * 0.04 }); } BURST_PRE.push(arr); } }
-function setSparks(w) {
+function prepBursts() { BURST_PRE.length = 0; for (const b of bursts) { const r = rng(b.seed * 977 + 13); const arr = []; for (let i = 0; i < b.n; i++) { const th = r() * Math.PI * 2, ph = Math.acos(lerp(1, -0.15, Math.pow(r(), b.up))); const v = lerp(b.sp[0], b.sp[1], Math.pow(r(), 1.6)); const vv = new V3(Math.sin(ph) * Math.cos(th) * v, Math.cos(ph) * v, Math.sin(ph) * Math.sin(th) * v); if (b.kick) vv.addScaledVector(b.kick, v); arr.push({ v: vv, life: lerp(b.life[0], b.life[1], r()), s: (0.03 + r() * 0.04) * b.sz }); } BURST_PRE.push(arr); } }
+function setSparks(w) {   // занимают ячейки только живые частицы
   let k = 0; const g = 980;
-  bursts.forEach((b, bi) => {
-    const arr = BURST_PRE[bi]; const dt = w - b.wT;
-    for (const p of arr) {
-      if (k >= NB_MAX) return;
-      if (dt < 0 || dt > p.life) { sparks.setMatrixAt(k, ZERO); k++; continue; }
-      const drag = Math.exp(-dt * 1.8), tt = (1 - drag) / 1.8;
-      _p.set(b.pos.x + p.v.x * tt, b.pos.y + p.v.y * tt - 0.5 * g * 0.35 * dt * dt, b.pos.z + p.v.z * tt);
-      let ground = 1; if (_p.y < 0.05) { _p.y = 0.05; ground = 0; }
-      _v.set(p.v.x * drag, p.v.y * drag - g * 0.35 * dt, p.v.z * drag);
+  for (let bi = 0; bi < bursts.length && k < NB_MAX; bi++) {
+    const b = bursts[bi]; const dt = w - b.wT;
+    if (dt < 0 || dt > b.maxLife) continue;
+    const gr = b.grav * g * 0.35, dr = b.drag;
+    for (const p of BURST_PRE[bi]) {
+      if (k >= NB_MAX) break;
+      if (dt > p.life) continue;
+      const drag = Math.exp(-dt * dr), tt = (1 - drag) / dr;
+      _p.set(b.pos.x + p.v.x * tt, b.pos.y + p.v.y * tt - 0.5 * gr * dt * dt, b.pos.z + p.v.z * tt);
+      if (_p.y < 0.05) continue;   // упала на землю — погасла
+      _v.set(p.v.x * drag, p.v.y * drag - gr * dt, p.v.z * drag);
       const spd = _v.length(); _q.setFromUnitVectors(_v2.set(1, 0, 0), _v.normalize());
-      const fade = (1 - sstep(p.life * 0.5, p.life, dt)) * (ground ? 1 : 0.0);
-      _s.set(p.s + Math.min(spd * 0.0016, 0.35), p.s, p.s).multiplyScalar(fade > 0 ? 1 : 0); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));
+      const fade = 1 - sstep(p.life * 0.5, p.life, dt);
+      _s.set(p.s + Math.min(spd * 0.0016, 0.35), p.s, p.s); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));
       sparks.setColorAt(k, _c.setRGB(b.col[0], b.col[1], b.col[2]).multiplyScalar(fade * (1.2 + 2 * Math.exp(-dt * 4))));
       k++;
     }
-  });
-  for (; k < NB_MAX; k++) sparks.setMatrixAt(k, ZERO);
+  }
+  const last = setSparks.last ?? NB_MAX; for (let j = k; j < last; j++) sparks.setMatrixAt(j, ZERO); setSparks.last = k;
   sparks.instanceMatrix.needsUpdate = true; if (sparks.instanceColor) sparks.instanceColor.needsUpdate = true;
 }
 
@@ -1148,7 +1188,7 @@ class Txt {
     }
     const op = 1 - out;
     for (const m of [this.mFace, this.mSide, this.aFace, this.aSide]) m.opacity = op;
-    if (this.shade) this.shade.material.opacity = 0.55 * sat((t - this.t0) / 0.35) * op;
+    if (this.shade) this.shade.material.opacity = 0.7 * sat((t - this.t0) / 0.35) * op;
     const ig = this.ignite ? this.ignite(t) : 1;
     this.mFace.emissiveIntensity = this.emit * ig; this.mSide.emissiveIntensity = this.emit * this.sideEmit * ig;
     this.aFace.emissiveIntensity = this.accentFixed ? 1 : this.emit * 1.1 * ig; this.aSide.emissiveIntensity = this.accentFixed ? 1 : this.emit * 0.3 * ig;
@@ -1162,7 +1202,10 @@ function sp(t) { return sparkState(t, SparkTmp(), false); }   // для каме
 function rel(t, back, up, side, ahead, lookUp, mm, ap, roll = 0) {
   const s = sp(t); const d = new V3(); SP.poly.dir(s.s, d, 2.5); if (t < T_SLOW_END) d.copy(E);
   const sd = new V3(-d.z, 0, d.x);
-  return { pos: s.pos.clone().addScaledVector(d, -back).add(new V3(0, up, 0)).addScaledVector(sd, side), look: s.pos.clone().addScaledVector(d, ahead).add(new V3(0, lookUp, 0)), mm, ap, roll };
+  // на проспекте с воротами камера встаёт на ось проспекта: искра катится в 1,5 см от оси, а слова на воротах стоят по оси
+  const pull = s5(12.4, 13.0, t) * (1 - s5(22.6, 23.2, t)); const a = (s.pos.x + s.pos.z) / 2, o = new V3(a - s.pos.x, 0, a - s.pos.z);
+  return { pos: s.pos.clone().addScaledVector(d, -back).add(new V3(0, up, 0)).addScaledVector(sd, side * (1 - 0.8 * pull)).addScaledVector(o, pull),
+    look: s.pos.clone().addScaledVector(d, ahead).add(new V3(0, lookUp, 0)).addScaledVector(o, 0.55 * pull), mm, ap, roll };
 }
 const kf = (t, p, l, mm, ap = 0.006, roll = 0) => [t, { p, l, mm, ap, roll }];
 const SIGN = SIGN_POS;
@@ -1186,9 +1229,9 @@ const rig4base = keyed([kf(7.2, at(O, E, 25.8, PSIDE, -5.3, 21.0), [0, 0, 0], 35
 const rig4 = t => {
   const base = rig4base(t);
   const s = sp(Math.max(t, 7.06)); const ground = new V3(I0.x, 0.8, I0.z);
-  const k = sstep(7.2, 7.55, t);
-  const look = new V3(E.x * 9, 1.0, E.z * 9).lerp(s.pos.clone().lerp(ground, 0.25), k);
-  return { pos: base.pos, look, mm: 35, ap: 0.006, roll: 0 };
+  const k = sstep(7.2, 7.55, t), g2 = sstep(7.75, 7.98, t);
+  const look = new V3(E.x * 9, 1.0, E.z * 9).lerp(s.pos.clone().lerp(ground, lerp(0.55, 0.85, g2)), k);   /* между искрой и площадью: видно, куда она упадёт */
+  return { pos: base.pos, look, mm: lerp(35, 28, k), ap: 0.006, roll: 0 };
 };
 const rig5 = t => {
   const c = new V3(I0.x, 0.75, I0.z); const u = s5(7.95, 9.33, t);
@@ -1205,7 +1248,7 @@ const rig6 = t => {
   return { pos: s.pos.clone().addScaledVector(d, D).addScaledVector(sd, -1.75).add(new V3(0, lerp(2.6, 1.8, u), 0)),
     look: s.pos.clone().add(new V3(0, 0.9, 0)).lerp(new V3(E.x * 6.6, 4.5, E.z * 6.6), 0.3 * (1 - u)), mm: lerp(32, 28, u), ap: 0.009, roll: 0 };
 };
-const rig7 = t => { const u = s5(12.3, 15.3, t); return rel(t, lerp(6.0, 5.2, u), lerp(1.85, 1.5, u), lerp(-0.9, -0.5, u) + 0.25 * Math.sin(u * 3), 7.5, 1.4, 24, 0.008); };
+const rig7 = t => { const u = s5(12.3, 15.3, t), la = s5(12.95, 13.9, t); return rel(t, lerp(6.0, 5.2, u), lerp(1.85, 1.5, u), lerp(-0.9, -0.5, u) + 0.25 * Math.sin(u * 3), lerp(0.5, 7.5, la), lerp(0.85, 1.4, la), 24, 0.008); };
 const rig8 = t => { const u = s5(15.1, 17.7, t); const s = sp(t); const d = SP.poly.dir(s.s, new V3(), 2.5); const sd = new V3(-d.z, 0, d.x);
   return { pos: s.pos.clone().addScaledVector(sd, -3.7).addScaledVector(d, lerp(2.0, -0.8, u)).add(new V3(0, lerp(1.6, 1.3, u), 0)), look: s.pos.clone().addScaledVector(d, 0.3).add(new V3(0, -0.05, 0)), mm: 45, ap: 0.012, roll: 0 }; };
 const rig9 = t => { const u = s5(17.5, 20.7, t); return rel(t, lerp(8.0, 9.5, u), lerp(5.5, 7.8, u), lerp(-1.6, -1.2, u), 9.5, 0.3, 35, 0.006, THREE.MathUtils.degToRad(-3) * Math.sin(u * Math.PI)); };
@@ -1219,11 +1262,10 @@ const rig13 = t => {
   const s = sp(t); const target = s.pos.clone().add(new V3(-6.5, 5.0, -0.8)); const u = s5(31.6, 34.8, t);
   return { pos: new V3(-6, 40, 20).lerp(target, u), look: s.pos.clone().lerp(new V3(8, 0, -16), 0.55 * (1 - u)), mm: lerp(32, 45, u), ap: lerp(0.004, 0.009, u), roll: 0 };
 };
-const rig14 = t => { const u = s5(34.6, 37.2, t); const s = sp(t); const d = SP.poly.dir(s.s, new V3(), 2.5); const sd = new V3(-d.z, 0, d.x);
-  const up = s5(35.3, 37.2, t);
-  const pos = s.pos.clone().addScaledVector(d, lerp(6.0, 4.6, u)).addScaledVector(sd, -1.45).add(new V3(0, lerp(3.2, 9.0, up), 0));
-  { const L = 25.2, k = 1.6; pos.x = L - Math.log1p(Math.exp(k * (L - pos.x))) / k; }
-  return { pos, look: s.pos.clone().addScaledVector(d, lerp(-2.5, 0.6, s5(34.9, 36.5, t))).add(new V3(0, 0.3, 0)), mm: lerp(45, 38, up), ap: 0.01, roll: 0 }; };
+const rig14 = t => { const u = s5(34.6, 37.48, t); const s = sp(t); const d = SP.poly.dir(s.s, new V3(), 2.5); const sd = new V3(-d.z, 0, d.x);
+  const up = s5(35.6, 37.48, t);   // сзади и сверху над потоком людей, затем взлёт к обелиску
+  const pos = s.pos.clone().addScaledVector(d, -lerp(6.5, 5.2, u)).addScaledVector(sd, -lerp(2.0, 1.4, u)).add(new V3(0, lerp(5.0, 11.0, up), 0));
+  return { pos, look: s.pos.clone().addScaledVector(d, lerp(2.2, 3.2, u)).add(new V3(0, 0.3, 0)), mm: lerp(40, 35, up), ap: 0.009, roll: 0 }; };
 const rig15 = t => { const u = s5(37.0, 39.8, t); const s = sp(t);
   return { pos: C2.clone().add(new V3(lerp(-5, -7, u), lerp(19, 21, u), lerp(-6, -8, u))), look: C2.clone().lerp(s.pos, 0.5).add(new V3(0, 0.5, 0)), mm: 35, ap: 0.006, roll: 0 }; };
 const rig16 = t => { const u = s5(39.6, 44.2, t); const r = rel(t, lerp(7.5, 5.6, u), lerp(5.0, 2.4, u), lerp(0.4, 0.1, u), 6, 0.8, lerp(30, 28, u), 0.008); r.look.lerp(new V3(0, 3, 0), 0.35 * u); return r; };
@@ -1231,22 +1273,22 @@ const rig17k = keyed([
   kf(44.0, [9.6, 3.4, -11.8], [0, 2.5, 0], 28),
   kf(45.1, [E.x * 6 + PSIDE.x * 8, 22, E.z * 6 + PSIDE.z * 8], [0, 0.6, 0], 30),
   kf(46.2, [E.x * 10.5, 29, E.z * 10.5], [0, 0.3, 0], 30),
-  kf(47.3, [E.x * 13.5, 6.5, E.z * 13.5], [E.x * 5, 3.2, E.z * 5], 32),
-  kf(47.8, [E.x * 12.6, 3.9, E.z * 12.6], [E.x * 6.2, 3.5, E.z * 6.2], 33),
+  kf(47.3, [E.x * 15.2, 9.0, E.z * 15.2], [E.x * 4.8, 4.6, E.z * 4.8], 28),
+  kf(47.8, [E.x * 15.6, 8.0, E.z * 15.6], [E.x * 4.5, 5.0, E.z * 4.5], 28),
 ]);
-const rig17 = t => { const k = rig17k(t); const s = sp(t); const u = sstep(44.0, 45.0, t) * (1 - sstep(46.8, 47.5, t)); k.look.lerp(s.pos, 0.18 * u); k.ap = 0.006; return k; };
+const rig17 = t => { const k = rig17k(t); const s = sp(t); const u = sstep(43.9, 44.3, t) * (1 - sstep(46.9, 47.5, t)); k.look.lerp(s.pos, 0.75 * u); k.ap = 0.006; return k; };
 const rig18 = t => { const u = s5(47.5, 48.3, t); const a = THREE.MathUtils.degToRad(-135);
-  return { pos: new V3(Math.cos(a) * lerp(12.4, 13.0, u), 3.85, Math.sin(a) * lerp(12.4, 13.0, u)), look: new V3(E.x * 6.2, 3.5, E.z * 6.2), mm: 33, ap: 0.009, roll: 0 }; };
+  return { pos: new V3(Math.cos(a) * lerp(15.6, 16.0, u), 8.0, Math.sin(a) * lerp(15.6, 16.0, u)), look: new V3(E.x * 4.5, 5.0, E.z * 4.5), mm: 28, ap: 0.008, roll: 0 }; };   /* шире: во вспышке в кадре и дверь, и купол */
 const rig19k = keyed([
-  kf(48.1, [E.x * 13.0, 3.85, E.z * 13.0], [E.x * 6.2, 3.5, E.z * 6.2], 33, 0.009),
+  kf(48.1, [E.x * 16.0, 8.2, E.z * 16.0], [E.x * 4.5, 5.0, E.z * 4.5], 28, 0.008),
   kf(49.2, [E.x * 22, 13, E.z * 22], [0, 2.5, 0], 44, 0.006),
   kf(50.4, [E.x * 25, 31, E.z * 25 + 3], [0, 0.5, 2], 42, 0.004),
   kf(51.6, [E.x * 26, 47, E.z * 26 + 6], [0, 0, 4], 40, 0.003),
   kf(52.5, [-5, 185, 44], [0, 0, 48], 40, 0.001),
-  kf(53.3, [0, 406.8, 81.4], [0, 0, 81.4], 40, 0.0005),
+  kf(53.3, [0, 406.8, 88], [0, 0, 88], 40, 0.0005),
 ]);
 const rig19 = t => { const k = rig19k(t); k.up = UPY.clone().lerp(new V3(0, 0, -1), s5(49.6, 52.6, t)).normalize(); return k; };
-const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 81.4), look: new V3(0, 0, 81.4), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
+const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 88), look: new V3(0, 0, 88), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
 const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.33, rig5], [9.13, 13.2, rig6], [12.3, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
   [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.48, rig14], [37.28, 39.8, rig15], [39.6, 44.4, rig16], [44.2, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 53.3, rig19], [53.1, 61, rig20]];
 function camAt(t) {
@@ -1308,7 +1350,7 @@ function setupTexts() {
     place: (tx) => { const sc = 3.4 / Math.max(tx.width * tx.st.size, 0.001); tx.group.scale.setScalar(sc); tx.group.position.copy(SIGN_POS).addScaledVector(E, 0.14); tx.group.rotation.set(0, Math.atan2(E.x, E.z), 0); },
     ignite: neonFn });
   new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.7, t1: 5.3, place: placeCam(4.0, 9, -0.36, 0.6), emit: 1.6 });
-  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, place: placeCam(6.3, 12, 0.56, 0.74), emit: 1.6 });
+  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, place: placeCam(6.3, 12, -0.42, 0.66), emit: 1.6 });
   new Txt({ name: 'Надпись: talab', text: 'talab', font: 'Inter Black', t0: 10.25, t1: 12.25, place: placeCam(11.5, 5.2, 0.56, 0.4), emit: 1.9 });
   new Txt({ name: 'Надпись: перевод', text: 'по-узбекски — «{спрос}»', t0: 10.6, t1: 12.25, place: placeCam(11.5, 5.2, 0.39, 0.6), emit: 1.6 });
   new Txt({ name: 'Надпись: мы создаём спрос', text: 'Мы создаём {спрос}\nна ваш бизнес', t0: 29.6, t1: 34.2, follow: { rel: 0.5, maxDist: 30, sy: 0.42, frac: 0.8 }, emit: 1.7 });
@@ -1323,10 +1365,10 @@ function setupTexts() {
     const gate = new THREE.Group(); gate.position.copy(c); gate.rotation.y = Math.atan2(-E.x, -E.z); gate.userData.vz = 'Ворота: ' + w.toLowerCase();
     for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.5, 10), gateMat); post.position.set(sx * (BH - 0.3), 1.75, 0); post.castShadow = true; gate.add(post); }
     const beam = new THREE.Mesh(new RoundedBoxGeometry(BW - 0.3, 0.2, 0.26, 2, 0.04), gateMat); beam.position.y = 3.45; beam.castShadow = true; gate.add(beam);
-    scene.add(gate); props.push({ obj: gate, base: 0, h: 6, sinkT: sinkT(c.x, c.z, 900 + i), riseT: [12.92, 17.54, 20.31][i] });   // встают на долях музыки за ~1,4 с до проезда искры
+    scene.add(gate); props.push({ obj: gate, base: 0, h: 6, sinkT: sinkT(c.x, c.z, 900 + i), riseT: [12.92, 17.54, 20.31][i], dropT: tg + 0.35 });   /* пропустив искру, ворота уходят в асфальт */   // встают на долях музыки за ~1,4 с до проезда искры
     const riseT = [12.92, 17.54, 20.31][i];
     const tx = new Txt({ name: 'Ворота: ' + w.toLowerCase(), text: w, t0: riseT - 0.05, t1: 26.5, emit: 2.0, stagger: 0.0, letterIn: 0.01, size: 1.0, depth: 0.22,
-      place: (tx) => { const sc = Math.min(1, (BW - 0.4) / (tx.width * tx.st.size)) * 0.98; tx.group.scale.setScalar(sc); tx.group.position.set(0, 3.58 + tx.size * 0.36 * sc * tx.st.size, 0); tx.group.rotation.set(0, 0, 0); },
+      place: (tx) => { const sc = 0.64 * Math.min(1, (BW - 0.4) / (tx.width * tx.st.size)); tx.group.scale.setScalar(sc);   /* слово целиком в вертикальном кадре на подлёте */ tx.group.position.set(0, 3.58 + tx.size * 0.36 * sc * tx.st.size, 0); tx.group.rotation.set(0, 0, 0); },
       ignite: (t) => (0.08 + 1.4 * sstep(tg - 0.05, tg + 0.05, t) + 1.6 * Math.exp(-Math.max(0, t - tg) * 4) * (t > tg ? 1 : 0)) * S.gates });
     gate.add(tx.group);   // слово встаёт из асфальта вместе с воротами
     gateTexts.push(tx);
@@ -1334,10 +1376,10 @@ function setupTexts() {
   });
   // финальная карточка на столе
   const flat = (cx, cz, frac) => (tx) => { tx.group.position.set(cx, TABLE_Y + tx.depth * 0.5 + 0.05, cz); tx.group.rotation.set(-Math.PI / 2, 0, 0); tx.group.scale.setScalar(frac * 200 / Math.max(tx.width * tx.st.size, 0.001)); };
-  new Txt({ name: 'Финал: talab', text: 'talab', font: 'Inter Black', t0: 54.46, t1: 99, place: flat(0, 69.5, 0.40), emit: 1.0, depth: 0.16, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.92, t1: 99, place: flat(0, 104, 0.66), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 55.38, t1: 99, place: flat(0, 140, 0.84), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.85, t1: 99, place: flat(0, 160, 0.66), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: talab', text: 'talab', font: 'Inter Black', t0: 54.46, t1: 99, place: flat(0, 64, 0.40), emit: 1.0, depth: 0.16, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.92, t1: 99, place: flat(0, 94, 0.62), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 55.38, t1: 99, place: flat(0, 121, 0.74), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.85, t1: 99, place: flat(0, 140, 0.6), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
   for (const tx of texts) tx.build();
 }
 
@@ -1356,7 +1398,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   scene.fog.density = 0.011 * S.haze * (1 - sstep(48.5, 53.2, t));
   U.uWin.value = S.windows * (1 - 0.65 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.05, t))));
   U.uLogo.value = s5(52.9, 54.6, t) * Math.min(1, S.logo);
-  U.uGrid.value = lerp(0.25, 1.0, sstep(53, 55, t));
+  U.uGrid.value = lerp(0.0, 1.0, sstep(53, 55, t));   // сетка стола только в финальной карточке
   // искра
   const s = sparkState(t, SPK);
   sparkG.visible = s.vis > 0.001; sparkG.position.copy(s.pos); sparkG.quaternion.copy(s.q);
@@ -1369,14 +1411,14 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   // павильон
   const ig = t >= T_IGNITE ? 1 : 0, igT = Math.max(0, t - T_IGNITE);
   U.uPavGlow.value = ig * s5(T_IGNITE, T_IGNITE + 0.5, t);
-  U.uDome.value = ig * (1.0 + 1.6 * Math.exp(-igT * 3)) * S.ignite; U.uPavLogo.value = s5(53.0, 54.4, t) * Math.min(1, S.logo);
+  U.uDome.value = ig * (1.0 + 1.6 * Math.exp(-igT * 3)) * S.ignite; logoDot.material.opacity = s5(53.7, 54.5, t) * Math.min(1, S.logo); logoDot.visible = t > 53.6; U.uPavLogo.value = s5(53.0, 54.4, t) * Math.min(1, S.logo);
   boardMat.clearcoat = lerp(1, 0.12, s5(53.0, 54.4, t)); boardMat.roughness = lerp(0.3, 0.55, s5(53.0, 54.4, t)); boardMat.envMapIntensity = lerp(1, 0.15, s5(53.0, 54.4, t));
   { const dOpen = s5(47.48, 47.72, t); glassIn.emissiveIntensity = ig ? (1.5 + 2.0 * Math.exp(-igT * 3)) * S.ignite : 0.03 + 0.25 * dOpen; }
   neonLight.intensity = neonFn(t) * 5;
-  if (minaretLanternMat) minaretLanternMat.emissiveIntensity = lerp(0.05, 1.5, s5(22.98, 23.22, t)) * (1 - 0.7 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.05, t))));
+  if (minaretLanternMat) minaretLanternMat.emissiveIntensity = lerp(0.05, 1.5, s5(21.12, 21.34, t)) * (1 - 0.7 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.05, t))));
   clerMat.emissiveIntensity = 0.02 + ig * 1.6 * S.ignite; lanternMat.emissiveIntensity = 0.02 + ig * 2.2 * S.ignite;
   { const open = s5(47.48, 47.72, t) + 0.04 * Math.sin(Math.max(0, t - 47.72) * 18) * Math.exp(-Math.max(0, t - 47.72) * 6) * (t > 47.72 ? 1 : 0);
-    doors.forEach((d, i) => { const o0 = i * 0.06, te = 47.72 + o0 + i * 0.05; const oi = s5(47.48 + o0, te, t) + (0.04 + 0.025 * i) * Math.sin(Math.max(0, t - te) * (18 - 5 * i)) * Math.exp(-Math.max(0, t - te) * (6 - 1.5 * i)) * (t > te ? 1 : 0); d.pivot.rotation.y = d.sd * -(1.25 - 0.07 * i) * oi; });   /* створки открываются не в такт друг другу */ doorGlow.material.opacity = sat(open * 1.2) * (1 - 0.0 * ig); doorGlow.material.color.setRGB(1.25, 0.6, 0.18).multiplyScalar(1 + ig * 0.25); }
+    doors.forEach((d, i) => { const o0 = i * 0.06, te = 47.72 + o0 + i * 0.05; const oi = s5(47.48 + o0, te, t) + (0.04 + 0.025 * i) * Math.sin(Math.max(0, t - te) * (18 - 5 * i)) * Math.exp(-Math.max(0, t - te) * (6 - 1.5 * i)) * (t > te ? 1 : 0); d.pivot.rotation.y = d.sd * -(1.25 - 0.07 * i) * oi; });   /* створки открываются не в такт друг другу */ doorGlow.material.opacity = sat(open * 1.2) * (1 - 0.0 * ig); doorGlow.material.color.setRGB(1.5, 1.2, 1.0).multiplyScalar(1 + ig * 0.6); }
   pavLight.intensity = ig * (160 + 500 * Math.exp(-igT * 3)) * S.ignite;
   shaftU.uI.value = ig * (1.3 + 2.6 * Math.exp(-igT * 2.0)) * (1 - s5(51.4, 52.9, t)) * S.ignite * S.haze;
   entryLight.position.set(E.x * 7.4, 1.6, E.z * 7.4); entryLight.intensity = ig * 40 * S.ignite;
@@ -1384,7 +1426,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   // город
   if (t > 52.4 || setTime.lastSink) { setBuildingMatrices(t); setWalkMatrices(t); setTreeMatrices(t); setTime.lastSink = t > 52.4; }
   setLamps(t);
-  for (const p of props) { let sk = p.h * s5(p.sinkT, p.sinkT + 0.9, t); if (p.riseT !== undefined) sk += p.h * (1 - spring(t - p.riseT, 1.6, 0.55)); p.obj.position.y = p.base - sk; p.obj.visible = sk < p.h - 0.01; }
+  for (const p of props) { let sk = p.h * s5(p.sinkT, p.sinkT + 0.9, t); if (p.riseT !== undefined) sk += p.h * (1 - spring(t - p.riseT, 1.6, 0.55)); if (p.dropT !== undefined) sk += p.h * s5(p.dropT, p.dropT + 0.5, t); p.obj.position.y = p.base - sk; p.obj.visible = sk < p.h - 0.01; }
   const tvBlink = landmarks.children[0].userData.blink; if (tvBlink) tvBlink.visible = Math.floor(t * 1.2) % 2 === 0;
   setPeople(t, w); setSparks(w);
   for (const tx of texts) tx.update(t);

@@ -99,7 +99,7 @@ city = highpass(S('citynight'), 110)
 city = np.concatenate([city, city])[:N] if len(city) < N else city[:N]
 amb += 10 ** (-3 / 20) * city * curve([(0, -60), (0.6, -21), (7.9, -21), (8.0, -27), (9.2, -27), (9.3, -21), (47.5, -21), (47.65, -30), (48.0, -22), (60, -24)])[:, None]
 crowd = highpass(S('crowd')[int(20 * SR):int(20 * SR) + N], 140)
-amb += 10 ** (-3 / 20) * crowd * curve([(0, -80), (28, -80), (31, -36), (46, -27), (47.55, -27), (47.65, -40), (48.0, -26), (48.6, -21), (53, -22), (57, -33), (60, -60)])[:, None]
+amb += 10 ** (-3 / 20) * crowd * curve([(0, -80), (27.5, -80), (30, -29), (39, -22), (46, -20), (47.55, -20), (47.65, -36), (48.0, -21), (48.6, -16), (53, -19), (57, -30), (60, -60)])[:, None]
 journal.append((0.0, 0, 'Атмосфера: ночной город вдали (весь ролик)', 'citynight', -21, 0, 1, 'Атмосфера'))
 journal.append((28.0, 840, 'Атмосфера: нарастает гул людей', 'crowd', -27, 0, 1, 'Атмосфера'))
 
@@ -132,20 +132,26 @@ for x in np.arange(0.02, 8.0, 1 / 600):
         place(fx, 'switch2', x, -11 + rng.uniform(-2, 1), pan=-0.1, pitch=1.7 + rng.uniform(-0.1, 0.1), what='щелчок реле неона', dur=0.12, fo=0.05); clicks += 1
     prev = v
 # надписи
-for t, p, db in [(2.7, 1.0, -13), (5.35, 1.05, -13), (10.25, 0.9, -11), (10.6, 1.1, -14), (29.6, 0.95, -12), (39.7, 1.0, -12), (49.1, 0.9, -12), (54.46, 1.0, -7), (54.92, 1.06, -8), (55.38, 0.94, -7), (55.85, 1.12, -9)]:
-    place(fx, 'pop', t, db, pan=rng.uniform(-0.15, 0.15), pitch=p, what='появление надписи', dur=0.5, fo=0.15)
+for t, p, db in [(2.7, 1.0, -13), (5.35, 1.08, -13), (10.6, 1.15, -14), (29.6, 0.95, -12), (39.7, 1.02, -12), (49.2, 0.9, -12)]:
+    place(fx, 'whooshB', t + 0.06, db - 6, pan=rng.uniform(-0.2, 0.2), pitch=p * 1.1, what='надпись: вдох воздуха', align='peak', reverse=True)
+    place(fx, 'drop', t, db + 1, pan=rng.uniform(-0.15, 0.15), pitch=p * 1.35, what='появление надписи (стеклянный щелчок)', dur=0.35, fo=0.12)
+place(fx, 'shimmer', 10.25, -13, pitch=0.95, what='появление «talab» (сияние)', fo=0.9)
+place(fx, 'drop', 10.25, -11, pitch=0.9, what='появление «talab» (щелчок)', dur=0.35, fo=0.12)
+for t, p, db in [(54.46, 1.15, -3), (54.92, 1.3, -4), (55.38, 1.05, -3), (55.85, 1.45, -5)]:
+    place(fx, 'bounce', t, db, pan=rng.uniform(-0.12, 0.12), pitch=p, what='строка финальной карточки ложится на доску', dur=0.3, fo=0.12)
 # падение искры и удар
 place(fx, 'riser', 8.0 - 2.6, -19, start=5.41 - 2.6, what='нарастание перед ударом', fi=0.6, fo=0.05)
-place(fx, 'fireball', 7.86, -13, pan=0.2, what='искра падает с неба', align='peak', fo=0.2)
+place(fx, 'whooshC', 7.94, -13, pan=0.15, pitch=0.62, what='свист падения искры (виден с 7,3 с)', align='peak')
+place(fx, 'fireball', 7.9, -13, pan=0.2, what='искра падает с неба', align='peak', fo=0.2)
 place(fx, 'whooshC', 7.5, -22, pan=0, pitch=1.0, what='камера рывком смотрит вверх', align='peak')
-place(fx, 'boom1', 8.0, -4, what='УДАР искры о площадь (тело)', fo=0.8)
-place(fx, 'boom2', 8.0, -9, pitch=0.9, what='удар (атака)', fo=0.6)
+place(fx, 'boom1', 8.0, -1, what='УДАР искры о площадь (тело)', fo=0.8)
+place(fx, 'boom2', 8.0, -6, pitch=0.9, what='удар (атака)', fo=0.6)
 place(fx, 'drop', 8.0, -13, pitch=0.7, what='стекло о камень', fo=0.4)
 place(fx, 'sparks', 8.02, -17, pan=0.1, what='искры разлетаются', dur=1.6, fo=0.6)
 place(fx, 'subwhoosh', 8.03, -12, pitch=0.55, what='замедление: время вязнет', dur=1.25, fi=0.05, fo=0.4)
 place(fx, 'whooshA', 9.23, -17, pitch=0.9, what='выход из замедления', align='peak', reverse=True)
-place(fx, 'bounce', 9.68, -3, pitch=0.8, what='отскок искры', dur=0.45, fo=0.2)
-place(fx, 'drop', 9.90, -8, pitch=0.85, what='второй отскок', dur=0.4, fo=0.2)
+place(fx, 'bounce', 9.68, -9, pitch=0.8, what='отскок искры', dur=0.45, fo=0.2)
+place(fx, 'drop', 9.90, -12, pitch=0.85, what='второй отскок', dur=0.4, fo=0.2)
 # замах и рывок искры перед погоней (в сцене: откат 11,4–11,9 с, срыв на доле 12,0 с)
 place(fx, 'subwhoosh', 11.97, -16, pitch=1.25, what='замах искры: втягивание перед рывком', align='peak', reverse=True)
 place(fx, 'stone', 12.0, -10, pitch=0.6, what='рывок искры (толчок о мостовую)', dur=0.5, fo=0.2)
@@ -172,14 +178,20 @@ journal.append((9.9, 297, 'Качение стеклянной искры (гр�
 # ворота вырастают и вспыхивают
 for k, t in enumerate([12.92, 17.54, 20.31]):   # ворота встают на долях за ~1,4 с до проезда искры
     place(fx, 'stone', t, -9, pan=-0.2 + 0.2 * k, pitch=1.5, what=f'ворота {k + 1} вырастают из асфальта', dur=0.7, fo=0.25)
+    place(fx, 'switch1', t, -8, pan=-0.2 + 0.2 * k, pitch=0.5, what=f'ворота {k + 1}: механический щелчок', dur=0.3, fo=0.1)
 for k, t in enumerate([14.31, 18.46, 21.69]):
     place(fx, 'flyby', t + 0.08, -19, pan=0.25 * (1 if k % 2 else -1), pitch=1.0 + 0.06 * k, what='искра проносится под воротами', align='peak')
     place(fx, 'switch1', t, -7, pitch=0.75 - 0.04 * k, what=f'ворота {k + 1} зажигаются (щелчок)', dur=0.5, fo=0.2)
     place(fx, 'sparks', t + 0.02, -8, pan=0.1, pitch=1.1, what='искры с балки ворот', dur=0.7, fo=0.35)
 # фонари включаются цепочкой
 k = 0
-for t in list(np.arange(12.0, 22.6, 0.923)) + list(np.arange(27.0, 36.6, 0.923)):
-    place(fx, 'switch1' if k % 2 else 'switch2', float(t), -9 + rng.uniform(-1.5, 1.5), pan=0.4 * (1 if k % 2 else -1), pitch=1.0 + rng.uniform(-0.08, 0.12), what='фонарь включается', dur=0.25, fo=0.1); k += 1
+lamp_r = np.random.default_rng(31); lt = []; x = 12.25
+while x < 22.3: lt.append(x); x += lamp_r.uniform(0.5, 1.7)
+x = 34.7
+while x < 36.6: lt.append(x); x += lamp_r.uniform(0.45, 1.1)
+for t in lt:
+    nm = ['switch1', 'switch2', 'drop'][lamp_r.integers(0, 3)]
+    place(fx, nm, float(t), -8 + lamp_r.uniform(-1.5, 1.5) - (1 if nm == 'drop' else 0), pan=lamp_r.uniform(-0.3, 0.3), pitch=(1.6 if nm == 'drop' else 1.0) + lamp_r.uniform(-0.15, 0.2), what='фонарь включается', dur=0.25, fo=0.1); k += 1
 # пролёты камеры
 for t, nm, db, pn, p in [(2.5, 'whooshB', -27, -0.2, 0.9), (5.2, 'whooshC', -27, 0.2, 0.85), (12.75, 'flyby', -15, 0.3, 0.95), (15.1, 'whooshB', -24, -0.3, 1.1),
                          (17.55, 'whooshA', -22, 0.2, 0.9), (20.6, 'whooshA', -20, -0.2, 1.0), (23.08, 'whooshB', -21, 0.3, 0.95), (27.3, 'whooshC', -22, -0.2, 0.8),
@@ -187,16 +199,17 @@ for t, nm, db, pn, p in [(2.5, 'whooshB', -27, -0.2, 0.9), (5.2, 'whooshC', -27,
                          (44.3, 'whooshC', -22, 0.0, 0.85), (47.0, 'whooshB', -24, 0.2, 0.9), (48.6, 'subwhoosh', -15, 0.0, 0.8), (50.8, 'whooshC', -24, 0.0, 0.7)]:
     place(fx, nm, t, db, pan=pn, pitch=p, what='пролёт камеры', align='peak')
 # минарет: фонарь загорается, когда искра входит в вираж (доля 23,08)
-place(fx, 'switch1', 23.08, -11, pan=-0.25, pitch=0.62, what='фонарь минарета загорается', dur=0.4, fo=0.15)
-place(fx, 'shimmer', 23.1, -16, pan=-0.25, pitch=1.15, what='свечение фонаря минарета', fo=0.8)
+place(fx, 'switch1', 21.23, -8, pan=-0.1, pitch=0.62, what='фонарь минарета загорается (минарет в кадре)', dur=0.4, fo=0.15)
+place(fx, 'shimmer', 21.25, -16, pan=-0.1, pitch=1.15, what='свечение фонаря минарета', fo=0.8)
 # рулетка, дверь, ступени
-place(fx, 'roulette', 44.0, -8, pitch=1.1, start=0.4, dur=3.5, what='искра кружит вокруг павильона', fi=0.06, fo=0.5)
+for k2, (t, pn) in enumerate([(44.25, -0.55), (44.95, 0.5), (45.6, -0.45), (46.2, 0.4), (46.75, -0.3)]):
+    place(fx, 'whooshC', t, -14 - k2, pan=pn, pitch=1.05 + 0.06 * k2, what='искра проносится по кольцу вокруг павильона', align='peak')
 place(fx, 'door', 47.45, -7, what='двери открываются', dur=1.2, fo=0.4)
 for k, t in enumerate([47.58, 47.71, 47.84]):
     place(fx, 'bounce', t, -10 - 2 * k, pitch=1.2 + 0.1 * k, what='искра прыгает по ступеням', dur=0.3, fo=0.12)
 # вспышка павильона
-place(fx, 'ignite', 48.0, -6, what='ВСПЫШКА павильона (огонь)', fo=1.2)
-place(fx, 'boom2', 48.0, -7, pitch=0.75, what='вспышка (низ)', fo=1.0)
+place(fx, 'ignite', 48.0, -2, what='ВСПЫШКА павильона (огонь)', fo=1.2)
+place(fx, 'boom2', 48.0, -3, pitch=0.75, what='вспышка (низ)', fo=1.0)
 place(fx, 'shimmer', 48.1, -17, what='сияние купола', fo=1.5)
 place(fx, 'sparks', 48.05, -22, what='искры от купола', dur=1.2, fo=0.5)
 place(fx, 'whooshA', 48.35, -17, pitch=0.8, what='волна света по крестам', align='peak')
@@ -205,6 +218,12 @@ place(fx, 'stone', 52.6, -10, pitch=0.75, what='дома уходят в дос�
 place(fx, 'stone', 53.3, -13, pitch=0.6, pan=0.2, what='дома уходят в доску (второй слой)', dur=1.8, fo=0.7)
 place(fx, 'shimmer', 53.7, -9, what='город складывается в логотип', fo=1.5)
 place(fx, 'shimmer', 57.2, -13, pitch=1.2, what='блик на логотипе под финальную ноту', fo=1.5)
+
+for k3, t in enumerate([14.31, 18.46, 21.69]):
+    place(fx, 'stone', t + 0.35, -13, pan=-0.15 + 0.15 * k3, pitch=1.35, what=f'ворота {k3 + 1} уходят в асфальт', dur=0.6, fo=0.25)
+    place(fx, 'switch1', t + 0.35, -8, pan=-0.15 + 0.15 * k3, pitch=0.5, what=f'ворота {k3 + 1}: механический щелчок', dur=0.3, fo=0.1)
+place(fx, 'whooshA', 40.61, -14, pitch=0.85, what='порыв на склейке музыки (40,61 с)', align='peak')
+place(fx, 'boom2', 40.61, -14, pitch=0.85, what='удар на склейке музыки', fo=0.6)
 
 # ударные слои в начале медленных звуков: у события есть чёткая атака в нужный кадр
 place(fx, 'bounce', 44.0, -6, pitch=1.3, what='шарик-искра ударяется о кольцо площади', dur=0.35, fo=0.15)
@@ -295,7 +314,6 @@ with open(os.path.join(OUT, 'источники.md'), 'w', encoding='utf-8') as 
 | whooshA | Designed, Whoosh, Air, Passby, Fast | 558b9994-34c0-4026-8e1f-20914ff21106 |
 | whooshB | Swooshes, Whoosh, Short, Fast Passby, Reverbant Tail | 4f742697-024b-4902-b7c1-d90563376156 |
 | whooshC | Swooshes, Whoosh, Fast, Whistling, Flying Mid Pitched, Airy, Passby | 2ff73d0e-7230-4c47-95db-f59092a18a8a |
-| roulette | Games, Casino, Small Ball, Full Spin, Stop, Roulette 02 | 9bd60ef9-0249-4ccb-bf21-f235ec5e18a1 |
 | door | Doors, Wood, Open, Creak 01 | ae43fea0-42ab-4b5d-912b-dce5cdb4cd54 |
 | riser | Designed, Riser, Build, Suspenseful, Cinematic | c0b19a7b-f315-4361-b493-4c0b445b4b9f |
 | bounce | Toys, Misc, Marbles, Down, Bounce On Wood Floor | ad99cd80-bcdb-4a5d-8c88-5c5d1e1aa389 |
