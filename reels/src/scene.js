@@ -324,6 +324,7 @@ const R2 = Math.SQRT1_2, BW = 6.7, BH = BW / 2;
 const E = new V3(-R2, 0, -R2), PSIDE = new V3(R2, 0, -R2);
 const CAPS = [[-29, -29], [29, -29], [29, 29], [-29, 29]];
 const TV = [-38.5, -38.5];
+const TVP = [TV[0] + 2.2 * Math.SQRT1_2, TV[1] - 2.2 * Math.SQRT1_2];   /* башня сдвинута с оси проспекта, чтобы не сливаться с минаретом; свободный от домов круг прежний */
 function inBoard(x, z, m = 0) { const h = 50 - m, r = BR - m, ax = Math.abs(x), az = Math.abs(z); if (ax > h || az > h) return false; if (ax > h - r && az > h - r) { const dx = ax - (h - r), dz = az - (h - r); return dx * dx + dz * dz <= r * r; } return true; }
 function distSeg(x, z, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az; const t = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(ax + vx * t - x, az + vz * t - z); }
 const dX = (x, z) => Math.min(distSeg(x, z, -29, -29, 29, 29), distSeg(x, z, 29, -29, -29, 29));
@@ -868,7 +869,7 @@ function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.
   const pod = new THREE.Mesh(new THREE.SphereGeometry(2.1, 32, 16), new THREE.MeshStandardMaterial({ color: 0xd7dbe3, roughness: 0.35, metalness: 0.6 })); pod.scale.y = 0.55; pod.position.y = 25; tv.add(pod);
   const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 12, 8), steel); ant.position.y = 42; tv.add(ant);
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.4, 0.2) })); red.position.y = 48.1; tv.add(red); tv.userData.blink = red;
-  addLandmark(tv, TV[0], TV[1], 'Телебашня');
+  addLandmark(tv, TVP[0], TVP[1], 'Телебашня');
   // минарет в духе Бухары: кирпичный ствол с поясами майолики, сталактитовый карниз, фонарь, синяя шапка
   const mina = new THREE.Group();
   const brickTex = canvasTex(256, 512, (x, w, h) => {
@@ -1513,7 +1514,7 @@ function collide(t) {
   if (p.y < 0.5) hits.push('low');
   for (const b of bld) if (b.sinkT > t && insideBox(p, b, 0.35)) { hits.push('bld'); break; }
   if (Math.hypot(p.x, p.z) < 7.2 && p.y < 11) hits.push('pav');
-  if (Math.hypot(p.x - TV[0], p.z - TV[1]) < 3.2 && p.y < 50) hits.push('tv');
+  if (Math.hypot(p.x - TVP[0], p.z - TVP[1]) < 3.2 && p.y < 50) hits.push('tv');
   for (const [x, z] of [[-29, -29], [29, -29]]) if (Math.hypot(p.x - x, p.z - z) < 1.3 && p.y < 11) hits.push('monument');
   for (const tr of trees) if (Math.hypot(p.x - tr.x, p.z - tr.z) < tr.r + 0.35 && p.y < tr.h + tr.r * 2 + 0.4) { hits.push('tree'); break; }
   let occl = 0; const look = c.look; for (const b of bld) if (b.sinkT > t && segHitsBox(p, look, b)) { occl = 1; break; }
