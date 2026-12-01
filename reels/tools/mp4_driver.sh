@@ -4,8 +4,8 @@
 # Готовые куски пропускаются. После перезапуска контейнера удалите метки .claim_* у кусков без готового файла
 # и запустите процессы снова.
 cd "$(dirname "$0")/.."
-SUB=$1; FPS=${FPS:-30}; SEG=${SEG:-проверка/mp4}; PER=${PER:-$((5 * FPS))}
-TOTAL=$((60 * FPS)); NSEG=$(((TOTAL + PER - 1) / PER))
+SUB=$1; FPS=${FPS:-30}; SEG=${SEG:-проверка/mp4}; PER=${PER:-$((5 * FPS))}; VDUR=${VDUR:-72}   # длина ролика, с (сцена 60 с × 1,2)
+TOTAL=$((VDUR * FPS)); NSEG=$(((TOTAL + PER - 1) / PER))
 mkdir -p "$SEG"
 for s in $(seq 0 $((NSEG - 1))); do
   out=$(printf "%s/seg_%02d.mp4" "$SEG" "$s")

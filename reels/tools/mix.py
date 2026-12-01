@@ -12,8 +12,10 @@ from scipy.signal import fftconvolve, butter, sosfilt
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'zvuk', 'src')
 OUT = os.path.join(ROOT, 'zvuk')
-SR, DUR, FPS = 48000, 60.0, 30
-N = int(SR * DUR)
+SR, DUR, FPS = 48000, 60.0, 60
+K = 1.2                      # показ медленнее сцены в 1,2 раза (как SLOWK в src/scene.js): ролик 72 с
+N = int(SR * DUR)            # длина в времени сцены (музыка, атмосфера, сплошные слои — потом растягиваются)
+NV = int(round(SR * DUR * K))  # длина ролика: короткие эффекты кладутся сразу сюда, в момент события × K
 rng = np.random.default_rng(20261130)
 
 def load(name):
@@ -66,12 +68,16 @@ def place(bus, name, t, db, pan=0.0, pitch=1.0, what='', start=None, dur=None, f
     if lp: x = lowpass(x, lp)
     x = fades(x, fi, fo) * 10 ** (db / 20)
     x = panb(x, pan)
-    i0 = int(round(t * SR)) - shift
-    a = max(0, i0); b = min(N, i0 + len(x))
+    i0 = int(round(t * K * SR)) - shift   # время сцены → время ролика; сам звук не растягивается
+    a = max(0, i0); b = min(len(bus), i0 + len(x))
     if b > a: bus[a:b] += x[a - i0:b - i0]
     journal.append((t, round(t * FPS), what or name, name, db, pan, pitch, busname))
 
-music = np.zeros((N, 2)); amb = np.zeros((N, 2)); fx = np.zeros((N, 2))
+music = np.zeros((N, 2)); amb = np.zeros((N, 2)); fxc = np.zeros((N, 2)); fx = np.zeros((NV, 2))   # fxc — сплошные слои эффектов во времени сцены
+def stretch(x, k):   # растянуть по времени в k раз без смены высоты (rubberband), проверено: сдвиг атак ≤ 15 мс
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-', '-af', f'rubberband=tempo={1 / k:.6f}:transients=crisp:detector=compound:channels=together:pitchq=quality', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-'], input=x.astype(np.float32).tobytes(), capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, np.float32).reshape(-1, 2).astype(np.float64); n = int(round(len(x) * k))
+    return np.pad(y, ((0, max(0, n - len(y))), (0, 0)))[:n]
 
 # ---------------------------------------------------------------- музыка: монтаж по тактам (130 BPM, такт 1.846 с)
 track = S('music_full')
@@ -123,7 +129,7 @@ tt = np.arange(N) / SR
 vv = np.array([neon_v(x) for x in np.arange(0, DUR, 0.001)]); vv = np.interp(tt, np.arange(len(vv)) * 0.001, vv)
 vv = np.convolve(vv, np.ones(96) / 96, 'same')
 neon_env = curve([(0, -60), (0.15, -19), (2.6, -21), (5.3, -33), (8, -38), (47.4, -42), (47.6, -60), (48.0, -26), (52, -30), (55, -60)])
-fx += neon * (vv * neon_env)[:, None]
+fxc += neon * (vv * neon_env)[:, None]
 journal.append((0.0, 0, 'Гул неоновой вывески «ОТКРЫТО», мигает вместе с картинкой', 'neon', -19, 0, 1, 'Эффекты'))
 prev = neon_v(0); clicks = 0
 for x in np.arange(0.02, 8.0, 1 / 600):
@@ -180,12 +186,12 @@ ph = np.cumsum(pitch); ph = np.clip(ph, 0, len(big) - 2); i = ph.astype(np.int64
 rollbed = big[i] * (1 - f) + big[i + 1] * f
 gain = np.where((tt > 9.85) & (tt < 47.7), 10 ** ((-31 + 12 * np.clip(speed / 14, 0, 1)) / 20), 0)   # качение тише треска огня (+3 дБ: герой не тише щелчков)
 gain = np.convolve(gain, np.ones(2400) / 2400, 'same')
-fx += lowpass(rollbed, 6500) * gain[:, None]
+fxc += lowpass(rollbed, 6500) * gain[:, None]
 journal.append((9.9, 297, 'Качение искры (громкость и высота по скорости) — до 47.7 с', 'roll', -20, 0, 1, 'Эффекты'))
 crk = S('sparks'); crk = crk[onset(crk):]; crk = np.concatenate([crk, crk[::-1], crk, crk[::-1]] * 12)[:N]
 cgain = np.where((tt > 9.9) & (tt < 47.7), 10 ** ((-23 + 9 * np.clip(speed / 14, 0, 1)) / 20), 0)   # искра звучит огнём (+2 дБ)
 cgain = np.convolve(cgain, np.ones(2400) / 2400, 'same')
-fx += highpass(crk, 900) * cgain[:, None]
+fxc += highpass(crk, 900) * cgain[:, None]
 journal.append((9.9, 297, 'Огненный треск плазмы искры (громкость по скорости) — до 47.7 с', 'sparks', -24, 0, 1, 'Эффекты'))
 # ворота вырастают и вспыхивают
 for k, t in enumerate([12.92, 17.54, 20.31]):   # ворота встают на долях за ~1,4 с до проезда искры
@@ -244,16 +250,19 @@ place(fx, 'subwhoosh', 52.6, -9, pitch=0.7, what='дома проседают в
 place(fx, 'pop', 53.7, -8, pitch=0.7, what='город складывается в логотип (щелчок)', dur=0.5, fo=0.15)
 place(fx, 'shimmer', 57.2, -12, pitch=1.4, what='блик на логотипе (звон)', fo=0.8)
 
+# ролик медленнее сцены в K раз: музыка, атмосфера и сплошные слои растягиваются без смены высоты
+music, amb = stretch(music, K), stretch(amb, K); fx += stretch(fxc, K)
+
 # музыка и атмосфера на мгновение уступают место коротким эффектам (приглушение по журналу событий)
 DUCK_SKIP = ('вдох', 'проносится по кольцу', 'щелчок реле неона', 'строка финальной карточки', 'пролёт камеры', 'Качение', 'Гул', 'нарастание', 'замедление', 'втягивание', 'волна света', 'проносится под воротами', 'падает с неба', 'рывком смотрит')
-duck_db = np.zeros(N)
+duck_db = np.zeros(NV)
 att, hold, rel = int(0.008 * SR), int(0.10 * SR), int(0.16 * SR)
 for (t, fr, what, name, db, pn, p, bus) in journal:
     if bus != 'Эффекты' or any(k in what for k in DUCK_SKIP): continue
     depth = 3.5 if 'фонарь включается' in what else (4.0 if db <= -11 else 2.0)   # музыка проседает меньше прежнего (было 6/5/3 дБ): без «качания»
     hd = int(0.06 * SR) if ('фонарь включается' in what or 'щелчок' in what) else hold   # частые щелчки: короче, чтобы музыка не «качалась»
     seg = np.concatenate([np.linspace(0, depth, att, endpoint=False), np.full(hd, depth), np.linspace(depth, 0, rel)])
-    lo = int(t * SR) - att; a0 = max(0, -lo); lo = max(0, lo); seg = seg[a0:][:max(0, N - lo)]
+    lo = int(t * K * SR) - att; a0 = max(0, -lo); lo = max(0, lo); seg = seg[a0:][:max(0, NV - lo)]
     duck_db[lo:lo + len(seg)] = np.maximum(duck_db[lo:lo + len(seg)], seg)
 gduck = 10 ** (-duck_db / 20)
 music *= gduck[:, None]; amb *= gduck[:, None]
@@ -263,7 +272,7 @@ journal.append((0.0, 0, 'Музыка и атмосфера приглушают
 tir = np.arange(int(0.9 * SR)) / SR
 ir = np.stack([rng.standard_normal(len(tir)), rng.standard_normal(len(tir))], 1) * np.exp(-tir / 0.11)[:, None]
 ir = lowpass(ir, 5000); ir /= np.sqrt((ir ** 2).sum(0, keepdims=True))
-wet = np.stack([fftconvolve(fx[:, c], ir[:, c])[:N] for c in range(2)], 1)
+wet = np.stack([fftconvolve(fx[:, c], ir[:, c])[:NV] for c in range(2)], 1)
 fx = fx + wet * 10 ** (-13 / 20)
 
 # ---------------------------------------------------------------- громкость: общий микс к −14 LUFS, пики ≤ −1 dBTP
@@ -306,8 +315,8 @@ np.save(os.path.join(OUT, '_bg_env.npy'), env_rms((music + amb) * g, 480)[::480]
 journal.sort(key=lambda r: r[0])
 with open(os.path.join(OUT, 'журнал_звуков.md'), 'w', encoding='utf-8') as f:
     f.write('# Журнал звуков (время → кадр → событие)\n\n| Время, с | Кадр | Событие | Запись | Уровень, дБ | Панорама | Высота | Дорожка |\n|---|---|---|---|---|---|---|---|\n')
-    for t, fr, what, name, db, pn, p, bus in journal:
-        f.write(f'| {t:.2f} | {fr} | {what} | {name} | {db:.0f} | {pn:+.2f} | {p:.2f} | {bus} |\n')
+    for t, fr, what, name, db, pn, p, bus in journal:   # время и кадр — ролика (сцена × K, 60 к/с)
+        f.write(f'| {t * K:.2f} | {round(t * K * FPS)} | {what} | {name} | {db:.0f} | {pn:+.2f} | {p:.2f} | {bus} |\n')
 nfx = sum(1 for r in journal if r[7] == 'Эффекты')
 with open(os.path.join(OUT, 'источники.md'), 'w', encoding='utf-8') as f:
     f.write('''# Источники звука (Epidemic Sound, подключённый аккаунт пользователя)

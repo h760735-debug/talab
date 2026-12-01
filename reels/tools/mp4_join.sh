@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 SEG=${SEG:-проверка/mp4}
 AUDIO=${AUDIO:-zvuk/mix.wav}
 OUT=${1:-talab_video.mp4}
-FPS=${FPS:-30}; PER=${PER:-$((5 * FPS))}; NSEG=$(((60 * FPS + PER - 1) / PER))   # как в tools/mp4_driver.sh
+FPS=${FPS:-30}; PER=${PER:-$((5 * FPS))}; VDUR=${VDUR:-72}; NSEG=$(((VDUR * FPS + PER - 1) / PER))   # как в tools/mp4_driver.sh
 
 n=$(ls "$SEG"/seg_[0-9][0-9].mp4 2>/dev/null | wc -l)
 [ "$n" -eq "$NSEG" ] || { echo "кусков $n из $NSEG: рендер не закончен"; exit 1; }
