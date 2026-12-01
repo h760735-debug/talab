@@ -8,9 +8,10 @@ cd "$(dirname "$0")/.."
 SEG=${SEG:-проверка/mp4}
 AUDIO=${AUDIO:-zvuk/mix.wav}
 OUT=${1:-talab_video.mp4}
+FPS=${FPS:-30}; PER=${PER:-$((5 * FPS))}; NSEG=$(((60 * FPS + PER - 1) / PER))   # как в tools/mp4_driver.sh
 
 n=$(ls "$SEG"/seg_[0-9][0-9].mp4 2>/dev/null | wc -l)
-[ "$n" -eq 12 ] || { echo "кусков $n из 12: рендер не закончен"; exit 1; }
+[ "$n" -eq "$NSEG" ] || { echo "кусков $n из $NSEG: рендер не закончен"; exit 1; }
 for f in "$SEG"/seg_[0-9][0-9].mp4; do echo "file '$(realpath "$f")'"; done > "$SEG/list.txt"
 
 cs=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_space -of csv=p=0 "$SEG/seg_00.mp4")
@@ -20,8 +21,8 @@ if [ "$cs" = bt709 ]; then
 else
   echo "куски без меток (bt601): перевод в bt709 с пересжатием"
   V=(-vf colormatrix=bt601:bt709 -c:v libx264 -preset slow -crf 17 -maxrate 16M -bufsize 32M
-     -profile:v high -level:v 4.1 -pix_fmt yuv420p
-     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -r 30 -g 60)
+     -profile:v high -level:v "$([ "$FPS" -gt 30 ] && echo 4.2 || echo 4.1)" -pix_fmt yuv420p
+     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv -r "$FPS" -g $((2 * FPS)))
 fi
 
 ffmpeg -y -v error -stats -f concat -safe 0 -i "$SEG/list.txt" -i "$AUDIO" -map 0:v -map 1:a "${V[@]}" \

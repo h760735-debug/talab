@@ -10,6 +10,7 @@ import base64, json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = '/root/.claude/plugins/synced/b90015ea-3218-40d1-8c26-624a64937e3e_a8272add-f8c3-4c02-b238-0818b1709b7b/vizavi-motion-3d/skills/vizavi-motion-3d'
 ver = sys.argv[1] if len(sys.argv) > 1 else 'v1'
+fps = int(sys.argv[sys.argv.index('--fps') + 1]) if '--fps' in sys.argv else 30   # python3 tools/build.py v19 --fps 60
 
 FONTS = {
     'Inter Display': 'fonts/InterDisplay-ExtraBold.otf',
@@ -43,7 +44,8 @@ def page(importmap):
 <script type="importmap">{json.dumps({"imports": importmap})}</script>
 </head>
 <body>
-<script>window.__FONTS = {json.dumps(fonts)};
+<script>window.__FPS = {fps};
+window.__FONTS = {json.dumps(fonts)};
 window.__AUDIO = {json.dumps(audio, ensure_ascii=False)};</script>
 <script type="module">
 {scene}

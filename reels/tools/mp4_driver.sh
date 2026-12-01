@@ -1,12 +1,17 @@
 #!/bin/bash
-# Рендер ролика в MP4 кусками по 5 с: tools/mp4_driver.sh НОМЕР_ПРОЦЕССА ЧИСЛО_ПРОЦЕССОВ ПОДКАДРЫ
-# Готовые куски пропускаются, поэтому после перезапуска контейнера команду можно просто запустить снова.
+# Рендер ролика в MP4 кусками: [FPS=60] [SEG=папка] [PER=кадров в куске] bash tools/mp4_driver.sh ПОДКАДРЫ
+# Процессов можно запустить сколько угодно: каждый берёт следующий свободный кусок (метка — папка SEG/.claim_N).
+# Готовые куски пропускаются. После перезапуска контейнера удалите метки .claim_* у кусков без готового файла
+# и запустите процессы снова.
 cd "$(dirname "$0")/.."
-W=$1; N=$2; SUB=$3
-for s in $(seq 0 11); do
-  [ $((s % N)) -ne "$W" ] && continue
-  out=$(printf "проверка/mp4/seg_%02d.mp4" "$s")
+SUB=$1; FPS=${FPS:-30}; SEG=${SEG:-проверка/mp4}; PER=${PER:-$((5 * FPS))}
+TOTAL=$((60 * FPS)); NSEG=$(((TOTAL + PER - 1) / PER))
+mkdir -p "$SEG"
+for s in $(seq 0 $((NSEG - 1))); do
+  out=$(printf "%s/seg_%02d.mp4" "$SEG" "$s")
   [ -f "$out" ] && continue
-  node tools/render_mp4.mjs --from $((s*150)) --to $(((s+1)*150)) --sub "$SUB" --scale 1 --out "$out"
+  mkdir "$SEG/.claim_$s" 2>/dev/null || continue   # этот кусок уже взял другой процесс
+  to=$(((s + 1) * PER)); [ "$to" -gt "$TOTAL" ] && to=$TOTAL
+  node tools/render_mp4.mjs --from $((s * PER)) --to "$to" --sub "$SUB" --scale 1 --fps "$FPS" --out "$out"
 done
-echo "worker $W finished"
+echo "worker $$ finished"

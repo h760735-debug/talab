@@ -1,4 +1,4 @@
-// talab — «Город спроса». Вертикальный ролик 1080×1920, 60 с, 30 кадров/с.
+// talab — «Город спроса». Вертикальный ролик 1080×1920, 60 с, 30 или 60 кадров/с (?fps=60 или window.__FPS = 60).
 // Единица длины — сантиметр макета. Всё зависит только от номера кадра.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -7,8 +7,10 @@ import { Font } from 'three/addons/loaders/FontLoader.js';
 import { TTFLoader } from 'three/addons/loaders/TTFLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const FPS = 30, FRAMES = 1800, W = 1080, H = 1920, DUR = FRAMES / FPS;
 const Q = new URLSearchParams(location.search);
+// Время кадра = номер / FPS, поэтому 60 кадров/с — тот же ролик, снятый вдвое чаще.
+const FPS = [30, 60].includes(+Q.get('fps')) ? +Q.get('fps') : ([30, 60].includes(window.__FPS) ? window.__FPS : 30);
+const DUR = 60, FRAMES = DUR * FPS, W = 1080, H = 1920;
 const SCALE = parseFloat(Q.get('scale') || '1');
 const RW = Math.round(W * SCALE), RH = Math.round(H * SCALE);
 let QUALITY = parseInt(Q.get('sub') || '24');

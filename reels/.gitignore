@@ -16,3 +16,4 @@ talab_video.html
 panel_test.html
 # видео со вшитой музыкой Epidemic Sound — не публикуем
 *.mp4
+__pycache__/
