@@ -18,7 +18,7 @@ const V3 = THREE.Vector3;
 // ---------------------------------------------------------------- настройки (панель)
 const S = {
   exposure: 1, aperture: 1, bloom: 1, flare: 1, vignette: 1, grain: 1,
-  moon: 1, windows: 1, spark: 1, crowd: 1, haze: 1, neon: 1, impact: 1, gates: 1, ignite: 1, logo: 1,
+  moon: 1, windows: 1, spark: 1, crowd: 1, haze: 1, neon: 1, impact: 1, gates: 1, ignite: 1, logo: 1, heat: 1,
 };
 
 // ---------------------------------------------------------------- утилиты
@@ -107,13 +107,22 @@ const mUp = postMat(`uniform sampler2D tLow, tCur; uniform vec2 uTex; varying ve
   c += (texture2D(tLow, vUv+uTex*vec2(-1.,-1.)).rgb + texture2D(tLow, vUv+uTex*vec2(1.,-1.)).rgb + texture2D(tLow, vUv+uTex*vec2(-1.,1.)).rgb + texture2D(tLow, vUv+uTex*vec2(1.,1.)).rgb) * 2.;
   gl_FragColor = vec4(c/12. + texture2D(tCur, vUv).rgb, 1.); }`,
   { tLow: { value: null }, tCur: { value: null }, uTex: { value: new THREE.Vector2() } });
-const mFinal = postMat(`uniform sampler2D tAcc, tBloom, tStreak; uniform float uExp, uBloom, uVig, uGrain, uSeed, uFlash, uAspect, uSat, uStreak; uniform vec3 uLo, uHi; uniform vec2 uRes; varying vec2 vUv;
+const mFinal = postMat(`uniform sampler2D tAcc, tBloom, tStreak; uniform float uExp, uBloom, uVig, uGrain, uSeed, uFlash, uAspect, uSat, uStreak, uHeat, uHT; uniform vec3 uLo, uHi, uHz; uniform vec2 uRes; varying vec2 vUv;
   vec3 RRT(vec3 v){ vec3 a = v*(v+0.0245786)-0.000090537; vec3 b = v*(0.983729*v+0.4329510)+0.238081; return a/b; }
   vec3 aces(vec3 c){ const mat3 I = mat3(vec3(0.59719,0.07600,0.02840), vec3(0.35458,0.90834,0.13383), vec3(0.04823,0.01566,0.83777));
     const mat3 O = mat3(vec3(1.60475,-0.10208,-0.00327), vec3(-0.53108,1.10813,-0.07276), vec3(-0.07367,-0.00605,1.07602)); return clamp(O*RRT(I*c), 0., 1.); }
   float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
   void main(){
-    vec3 c = texture2D(tAcc, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+    vec2 uv = vUv;
+    if (uHeat > 0.) {   // дрожание горячего воздуха над искрой: сильнее сверху, у края шара, слабее в стороны
+      vec2 d = (vUv - uHz.xy) * vec2(uAspect, 1.); float r = uHz.z, L = length(d);
+      float rs = min(r, .1), w2 = r*r*1.2 + rs*rs*3.3;   /* вблизи марево не на весь кадр, а над шаром */
+      float m = exp(-dot(d - vec2(0., .9*r), d - vec2(0., .9*r)) / w2) * (.3 + .7*smoothstep(-.4*r, 1.2*r, d.y)) * smoothstep(.8*r, 1.15*r, L) * uHeat;
+      vec2 px = vUv * uRes;
+      float n1 = sin(px.y*.043 - uHT*11. + sin(px.x*.031 + uHT*2.7)*1.9) + .5*sin(px.y*.091 - uHT*17. + px.x*.02);
+      float n2 = sin(px.x*.047 + uHT*8.3 + sin(px.y*.027 - uHT*3.1)*1.6);
+      uv += vec2(n1 * .0022, n2 * .0016) * m * clamp(r * 9., .6, 1.25); }
+    vec3 c = texture2D(tAcc, uv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
     { vec3 st = vec3(0.); float ws = 0.;   // анаморфный блик объектива: горизонтальная полоса только от самых ярких источников
       for (int i = -24; i <= 24; i++) { float x = float(i) / 24.; float w = exp(-abs(x) * 3.2); st += max(texture2D(tStreak, vec2(vUv.x + x * .34, vUv.y)).rgb - 2.0, 0.) * w; ws += w; }
       c += st / ws * vec3(.75, .85, 1.) * uStreak; }
@@ -128,7 +137,7 @@ const mFinal = postMat(`uniform sampler2D tAcc, tBloom, tStreak; uniform float u
     float g = (h12(vUv*uRes + uSeed*17.13) + h12(vUv*uRes*1.37 - uSeed*5.7) - 1.) * .7;
     c += g * uGrain * (.55 + .45*(1.-l));
     gl_FragColor = vec4(c, 1.); }`,
-  { tAcc: { value: rtAcc.texture }, tBloom: { value: bl[0].u.texture }, tStreak: { value: bl[3].d.texture }, uStreak: { value: 0.9 }, uExp: { value: 1 }, uBloom: { value: 0.12 }, uVig: { value: 0.24 }, uGrain: { value: 0.035 }, uSeed: { value: 0 }, uFlash: { value: 0 }, uAspect: { value: RW / RH }, uSat: { value: 1.05 },
+  { tAcc: { value: rtAcc.texture }, tBloom: { value: bl[0].u.texture }, tStreak: { value: bl[3].d.texture }, uStreak: { value: 0.9 }, uExp: { value: 1 }, uBloom: { value: 0.12 }, uVig: { value: 0.24 }, uGrain: { value: 0.035 }, uSeed: { value: 0 }, uFlash: { value: 0 }, uAspect: { value: RW / RH }, uSat: { value: 1.05 }, uHeat: { value: 0 }, uHT: { value: 0 }, uHz: { value: new THREE.Vector3(.5, .5, .05) },
     uLo: { value: new THREE.Color(0.82, 0.9, 1.12) }, uHi: { value: new THREE.Color(1.06, 1.0, 0.92) }, uRes: { value: new THREE.Vector2(RW, RH) } });
 const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mAcc); quad.frustumCulled = false; postScene.add(quad);
@@ -895,21 +904,22 @@ function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.
   const roofMat = new THREE.MeshPhysicalMaterial({ color: 0x1a4fd0, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1 });
   minaretLanternMat = new THREE.MeshStandardMaterial({ color: 0xf4ecda, roughness: 0.6, emissive: 0xffe0a4, emissiveIntensity: 0.05 });   // циферблаты светятся ночью
   const cAdd = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); ct.add(m); return m; };
-  cAdd(new RoundedBoxGeometry(0.84, 0.5, 0.84, 2, 0.03), stoneMat, 0, 0.25, 0);
-  cAdd(new RoundedBoxGeometry(0.72, 7.0, 0.72, 2, 0.03), towerMat, 0, 4.0, 0);
-  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cAdd(new THREE.BoxGeometry(0.1, 7.0, 0.1), towerMat, sx * 0.36, 4.0, sz * 0.36);
-  for (const y of [2.6, 5.2]) cAdd(new RoundedBoxGeometry(0.8, 0.08, 0.8, 1, 0.02), towerMat, 0, y, 0);
-  cAdd(new RoundedBoxGeometry(0.84, 1.1, 0.84, 2, 0.03), towerMat, 0, 8.05, 0);
-  cAdd(new RoundedBoxGeometry(0.95, 0.12, 0.95, 2, 0.03), towerMat, 0, 8.66, 0);
-  const roof = cAdd(new THREE.ConeGeometry(0.64, 1.3, 4), roofMat, 0, 9.37, 0); roof.rotation.y = Math.PI / 4;
-  cAdd(new THREE.CylinderGeometry(0.015, 0.035, 0.7, 8), brass, 0, 10.35, 0); cAdd(new THREE.SphereGeometry(0.06, 12, 8), brass, 0, 10.0, 0);
+  const W = 1.35;   /* ствол шире: башня не карандаш, пропорции ближе к ташкентским Курантам */
+  cAdd(new RoundedBoxGeometry(0.84 * W, 0.5, 0.84 * W, 2, 0.03), stoneMat, 0, 0.25, 0);
+  cAdd(new RoundedBoxGeometry(0.72 * W, 7.0, 0.72 * W, 2, 0.03), towerMat, 0, 4.0, 0);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) cAdd(new THREE.BoxGeometry(0.1 * W, 7.0, 0.1 * W), towerMat, sx * 0.36 * W, 4.0, sz * 0.36 * W);
+  for (const y of [2.6, 5.2]) cAdd(new RoundedBoxGeometry(0.8 * W, 0.08, 0.8 * W, 1, 0.02), towerMat, 0, y, 0);
+  cAdd(new RoundedBoxGeometry(0.84 * W, 1.1, 0.84 * W, 2, 0.03), towerMat, 0, 8.05, 0);
+  cAdd(new RoundedBoxGeometry(0.95 * W, 0.12, 0.95 * W, 2, 0.03), towerMat, 0, 8.66, 0);
+  const roof = cAdd(new THREE.ConeGeometry(0.64 * W, 1.45, 4), roofMat, 0, 9.44, 0); roof.rotation.y = Math.PI / 4;
+  cAdd(new THREE.CylinderGeometry(0.015, 0.035, 0.7, 8), brass, 0, 10.5, 0); cAdd(new THREE.SphereGeometry(0.06, 12, 8), brass, 0, 10.15, 0);
   const handMat = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.5, metalness: 0.6 });
   for (let k = 0; k < 4; k++) {   // часы на каждой грани, по центру
-    const face = new THREE.Group(); face.rotation.y = k * Math.PI / 2; ct.add(face);
-    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.3, 48), minaretLanternMat); dial.position.set(0, 8.05, 0.425); face.add(dial);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.305, 0.025, 8, 48), brass); rim.position.set(0, 8.05, 0.43); face.add(rim);
-    for (let h = 0; h < 12; h++) { const a = h / 12 * Math.PI * 2; const tick = new THREE.Mesh(new THREE.BoxGeometry(h % 3 ? 0.018 : 0.03, h % 3 ? 0.05 : 0.08, 0.01), handMat); tick.position.set(Math.sin(a) * 0.25, 8.05 + Math.cos(a) * 0.25, 0.43); tick.rotation.z = -a; face.add(tick); }
-    for (const [len, ang, wdt] of [[0.17, 0.52, 0.03], [0.24, -1.05, 0.02]]) { const hand = new THREE.Mesh(new THREE.BoxGeometry(wdt, len, 0.012), handMat); hand.geometry.translate(0, len / 2 - 0.02, 0); hand.position.set(0, 8.05, 0.438); hand.rotation.z = ang; face.add(hand); }
+    const face = new THREE.Group(); face.rotation.y = k * Math.PI / 2; face.position.y = 8.05; face.scale.setScalar(W); ct.add(face);   /* циферблат растёт вместе с гранью */
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.3, 48), minaretLanternMat); dial.position.set(0, 0, 0.425); face.add(dial);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.305, 0.025, 8, 48), brass); rim.position.set(0, 0, 0.43); face.add(rim);
+    for (let h = 0; h < 12; h++) { const a = h / 12 * Math.PI * 2; const tick = new THREE.Mesh(new THREE.BoxGeometry(h % 3 ? 0.018 : 0.03, h % 3 ? 0.05 : 0.08, 0.01), handMat); tick.position.set(Math.sin(a) * 0.25, Math.cos(a) * 0.25, 0.43); tick.rotation.z = -a; face.add(tick); }
+    for (const [len, ang, wdt] of [[0.17, 0.52, 0.03], [0.24, -1.05, 0.02]]) { const hand = new THREE.Mesh(new THREE.BoxGeometry(wdt, len, 0.012), handMat); hand.geometry.translate(0, len / 2 - 0.02, 0); hand.position.set(0, 0, 0.438); hand.rotation.z = ang; face.add(hand); }
   }
   addLandmark(ct, -29, -29, 'Часовая башня');
   const obel = new THREE.Group();
@@ -939,16 +949,32 @@ for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(
 const NP = walkers.length + NF + NS;
 // люди — фигурки, как на архитектурном макете: туловище-капсула и голова, белый матовый пластик, чуть светятся в ночи
 const personGeo = (() => { const parts = [];
-  const limb = (r, len, x, y, z, rx, rz = 0) => { const g = new THREE.CapsuleGeometry(r, len, 2, 8); g.translate(0, -len / 2 - r, 0); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); parts.push(g.toNonIndexed()); };
-  const torso = new THREE.CapsuleGeometry(0.068, 0.2, 3, 10); torso.scale(1.15, 1, 0.8); torso.translate(0, 0.47, 0); parts.push(torso.toNonIndexed());
-  const head = new THREE.SphereGeometry(0.06, 12, 8); head.translate(0, 0.69, 0.005); parts.push(head.toNonIndexed());
-  limb(0.03, 0.23, -0.045, 0.33, 0, 0.32); limb(0.03, 0.23, 0.045, 0.33, 0, -0.28);   // ноги в шаге
+  const tag = (g, v) => { g = g.toNonIndexed(); g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); parts.push(g); };   /* 0 рубашка, 1 брюки, 2 голова */
+  const limb = (r, len, x, y, z, rx, rz = 0, part = 0) => { const g = new THREE.CapsuleGeometry(r, len, 2, 8); g.translate(0, -len / 2 - r, 0); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); tag(g, part); };
+  const torso = new THREE.CapsuleGeometry(0.068, 0.2, 3, 10); torso.scale(1.15, 1, 0.8); torso.translate(0, 0.47, 0); tag(torso, 0);
+  const head = new THREE.SphereGeometry(0.06, 12, 8); head.translate(0, 0.69, 0.005); tag(head, 2);
+  limb(0.03, 0.23, -0.045, 0.33, 0, 0.32, 0, 1); limb(0.03, 0.23, 0.045, 0.33, 0, -0.28, 0, 1);   // ноги в шаге
   limb(0.022, 0.19, -0.098, 0.57, 0, -0.35, -0.08); limb(0.022, 0.19, 0.098, 0.57, 0, 0.3, 0.08);   // руки на отмахе
   const g = mergeGeometries(parts); g.computeVertexNormals(); return g; })();
 const personMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, emissive: 0xffffff, emissiveIntensity: 0.14 });
-personMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance *= vColor;\n#endif'); };
+personMat.onBeforeCompile = sh => {   /* рубашка цвета экземпляра, тёмные брюки, лицо и волосы */
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aPart; varying float vPart; varying float vHy;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vHy = position.y;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPart; varying float vHy;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef USE_COLOR
+  vec3 shirt = vColor;   /* во фрагментном шейдере цвет экземпляра приходит под USE_COLOR */
+#else
+  vec3 shirt = vec3(.92);
+#endif
+  float hv = fract(dot(shirt, vec3(7.13, 3.31, 5.77)));
+  vec3 trousers = mix(vec3(.05, .055, .07), mix(vec3(.16, .14, .12), vec3(.12, .15, .24), step(.5, hv)), step(.3, hv));
+  vec3 skin = mix(vec3(.5, .33, .24), vec3(.74, .55, .42), fract(hv * 3.7));
+  vec3 headC = mix(skin, vec3(.035, .03, .028), smoothstep(.703, .716, vHy));
+  vec3 partCol = vPart > 1.5 ? headC : vPart > .5 ? trousers : shirt;
+  diffuseColor.rgb = partCol;`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= partCol;'); };
 const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
-const PEOPLE_PAL = [[0.93, 0.93, 0.95], [0.82, 0.8, 0.76], [0.25, 0.3, 0.45], [0.55, 0.2, 0.22], [0.42, 0.46, 0.3], [0.78, 0.66, 0.45], [0.32, 0.32, 0.34], [0.86, 0.7, 0.28], [0.5, 0.6, 0.78]];   // одежда разных цветов
+const PEOPLE_PAL = [[0.9, 0.9, 0.92], [0.8, 0.77, 0.7], [0.16, 0.22, 0.42], [0.62, 0.14, 0.14], [0.34, 0.42, 0.22], [0.86, 0.6, 0.2], [0.24, 0.24, 0.26], [0.1, 0.1, 0.11], [0.42, 0.58, 0.86], [0.62, 0.3, 0.46]];   // одежда разных цветов: много тёмного, несколько ярких
 const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pd = new V3();
 // фигурка: стоит по направлению движения, на шагу покачивается; run — бег (наклон и частый шаг)
 function person(dir, sgn, sc, phase, run) { _pd.copy(dir).multiplyScalar(sgn); const yaw = Math.atan2(_pd.x, _pd.z);
@@ -1034,9 +1060,9 @@ const sparkGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, colo
 sparkGlow.scale.setScalar(6);
 const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(1.6, 0.8, 0.25), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 const sparkPool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMat); sparkPool.rotation.x = -Math.PI / 2; sparkPool.renderOrder = 3;
-const flameMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uI: { value: 1 }, uUp: { value: new THREE.Vector2(0, 1) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+const flameMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uI: { value: 1 }, uUp: { value: new THREE.Vector2(0, 1) }, uSide: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
   vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 mv = modelViewMatrix*vec4(0., 0., 0., 1.); mv.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix*mv; }`,
-  fragmentShader: `uniform float uT, uI; uniform vec2 uUp; varying vec2 vP;
+  fragmentShader: `uniform float uT, uI, uSide; uniform vec2 uUp; varying vec2 vP;
     float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
     void main(){ float r = length(vP); vec2 d = vP / max(r, 1e-4); float up = dot(d, uUp);   // огонь по краю шара, языки тянутся вверх
@@ -1044,6 +1070,7 @@ const flameMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uI: { 
       float fl = n(vec2(a * 3.2, r * 4.5 - uT * 5.5)) * .65 + n(vec2(a * 7.1 + 3., r * 9. - uT * 8.)) * .35;
       float reach = 1.08 + (.28 + .3 * max(up, 0.)) * fl;
       float m = smoothstep(.93, 1.02, r) * (1. - smoothstep(reach - .18, reach, r));
+      m *= mix(1., smoothstep(-.85, -.2, up), uSide);   /* снизу шара огня нет: языки идут вверх и не врезаются в асфальт прямой линией */
       vec3 col = mix(vec3(1., .3, .03), vec3(1., .72, .25), smoothstep(reach, 1., r));
       gl_FragColor = vec4(col * m * (1.1 + .6 * max(up, 0.)) * uI, 1.); }` });
 const sparkFlame = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), flameMat); sparkFlame.scale.setScalar(SPARK_R * 1.02); sparkFlame.renderOrder = 4; sparkFlame.userData.vzPart = 'языки пламени';
@@ -1519,7 +1546,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 9.5) * s.vis); }
   { sparkFlame.visible = s.vis > 0.01; sparkFlame.position.copy(s.pos); sparkFlame.scale.setScalar(SPARK_R * 1.02 * s.vis);
     flameMat.uniforms.uT.value = w; flameMat.uniforms.uI.value = S.spark * (t < 7.05 ? 0 : 1) * (0.85 + 0.6 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
-    const ux = _v.set(0, 1, 0).applyQuaternion(camera.quaternion.clone().invert()); flameMat.uniforms.uUp.value.set(ux.x, ux.y).normalize(); }
+    const ux = _v.set(0, 1, 0).applyQuaternion(camera.quaternion.clone().invert()); flameMat.uniforms.uSide.value = sat(Math.hypot(ux.x, ux.y) * 1.3); flameMat.uniforms.uUp.value.set(ux.x, ux.y).normalize(); }
   // тени: окно вокруг точки фокуса
   const fc = cam.focus; const span = clamp(cam.fd * 0.9, 14, 140);
   key.target.position.copy(fc); key.position.copy(fc).addScaledVector(ldir, 260);
@@ -1530,6 +1557,13 @@ function setTime(t, k = 0, N = 1, jitter = false) {
 }
 setTime.lastSink = true;
 
+function heatHaze(t) {   // где на экране горячий воздух над искрой
+  const p = SPK.pos.clone().project(camera), d = camera.position.distanceTo(SPK.pos);
+  const r = SPARK_R / (Math.max(d, 0.3) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * 0.5;
+  const on = SPK.vis * (p.z < 1 ? 1 : 0) * (t > 7.05 && t < 48.1 ? 1 : 0) * (1 - sstep(0.18, 0.35, r));
+  mFinal.uniforms.uHz.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, Math.max(r, 0.004));
+  mFinal.uniforms.uHeat.value = on * S.heat; mFinal.uniforms.uHT.value = warpLookup(t);
+}
 function renderFrame(n) {
   const N = Math.max(1, QUALITY | 0); const shutter = 0.5 * Math.min(1, N / 24);
   renderer.setRenderTarget(rtAcc); renderer.setClearColor(0x000000, 1); renderer.clear(true, false, false);
@@ -1538,6 +1572,7 @@ function renderFrame(n) {
     setTime(t, k, N, true);
     renderer.setRenderTarget(rtScene); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false);
     renderer.render(scene, camera);
+    if (k === (N >> 1)) heatHaze(t);
     if (overlay.children.some(o => o.visible && o.isGroup)) { renderer.clearDepth(); renderer.render(overlay, camera); }   /* надписи поверх сцены */
     mAcc.uniforms.tSrc.value = rtScene.texture; mAcc.uniforms.uW.value = 1 / N; pass(mAcc, rtAcc);
   }
@@ -1557,6 +1592,7 @@ const sceneKnobs = [
   { name: 'Размытие фона', type: 'range', min: 0, max: 2.5, step: 0.05, get: () => S.aperture, set: v => { S.aperture = v; } },
   { name: 'Свечение бликов', type: 'range', min: 0, max: 3, step: 0.05, get: () => S.bloom, set: v => { S.bloom = v; } },
   { name: 'Блик объектива', type: 'range', min: 0, max: 3, step: 0.05, get: () => S.flare, set: v => { S.flare = v; } },
+  { name: 'Дрожание воздуха у искры', type: 'range', min: 0, max: 3, step: 0.05, get: () => S.heat, set: v => { S.heat = v; } },
   { name: 'Виньетка', type: 'range', min: 0, max: 2.5, step: 0.05, get: () => S.vignette, set: v => { S.vignette = v; } },
   { name: 'Зерно', type: 'range', min: 0, max: 3, step: 0.05, get: () => S.grain, set: v => { S.grain = v; } },
   { name: 'Лунный свет', type: 'range', min: 0, max: 2.5, step: 0.05, get: () => S.moon, set: v => { S.moon = v; } },
