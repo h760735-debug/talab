@@ -133,12 +133,12 @@ for x in np.arange(0.02, 8.0, 1 / 600):
     prev = v
 # надписи
 # надписи: у каждой свой звук, без одинаковых пар
-cap = [(2.7, 'whooshB', 'boom2', 1.3, -13), (5.35, 'whooshA', 'switch1', 0.55, -10), (10.6, 'whooshC', None, 1.0, -15), (29.6, 'whooshB', 'boom1', 1.3, -11), (39.7, 'whooshA', 'switch2', 0.7, -8), (49.2, 'whooshC', 'boom1', 1.2, -13)]
+cap = [(2.7, 'whooshB', 'boom2', 1.0, -13), (5.35, 'whooshA', 'switch1', 0.55, -10), (10.6, 'whooshC', None, 1.0, -15), (29.6, 'whooshB', 'boom1', 0.95, -11), (39.7, 'whooshA', 'switch2', 0.7, -8), (49.2, 'whooshC', 'boom1', 0.9, -13)]
 for t, sw, tick, p, db in cap:
     place(fx, sw, t + 0.06, db - 5, pan=rng.uniform(-0.2, 0.2), pitch=1.1, what='надпись: вдох воздуха', align='peak', reverse=True)
     if tick: place(fx, tick, t, db - 2, pan=rng.uniform(-0.15, 0.15), pitch=p, what='появление надписи', align='peak', dur=0.4, fo=0.2)
 place(fx, 'shimmer', 10.25, -13, pitch=0.95, what='появление «talab» (сияние)', fo=0.9)
-place(fx, 'boom1', 10.25, -14, pitch=1.25, what='появление «talab» (толчок)', align='peak', fo=0.2)
+place(fx, 'boom1', 10.25, -14, pitch=0.95, what='появление «talab» (толчок)', align='peak', fo=0.2)
 for t, p, db in [(54.0, 1.15, -10), (54.3, 1.3, -11), (54.6, 1.05, -9), (55.0, 1.45, -12)]:   # карточка — на долю раньше
     place(fx, 'whooshB', t + 0.04, db - 6, pan=rng.uniform(-0.12, 0.12), pitch=1.3, what='строка финальной карточки: вдох', align='peak', reverse=True)
     place(fx, 'switch1', t - 0.02, db, pan=rng.uniform(-0.12, 0.12), pitch=p * 0.7, what='строка финальной карточки ложится на доску', dur=0.25, fo=0.1)
@@ -156,9 +156,9 @@ place(fx, 'ignite', 7.985, -12, pitch=0.85, what='огненный выброс 
 place(fx, 'sparks', 8.02, -17, pan=0.1, what='искры разлетаются', dur=1.6, fo=0.6)
 place(fx, 'subwhoosh', 8.03, -12, pitch=0.55, what='замедление: время вязнет', dur=1.25, fi=0.05, fo=0.4)
 place(fx, 'whooshA', 9.23, -17, pitch=0.9, what='выход из замедления', align='peak', reverse=True)
-place(fx, 'boom1', 9.68, -9, pitch=1.25, what='отскок искры (удар о камень)', align='peak', fo=0.4)
+place(fx, 'boom1', 9.68, -9, pitch=1.05, what='отскок искры (удар о камень)', align='peak', fo=0.4)
 place(fx, 'sparks', 9.69, -16, pitch=1.1, what='искры при отскоке', dur=0.5, fo=0.25)
-place(fx, 'boom1', 9.90, -13, pitch=1.4, what='второй отскок', align='peak', fo=0.3)
+place(fx, 'boom1', 9.90, -13, pitch=1.15, what='второй отскок', align='peak', fo=0.3)
 # замах и рывок искры перед погоней (в сцене: откат 11,4–11,9 с, срыв на доле 12,0 с)
 place(fx, 'subwhoosh', 11.97, -16, pitch=1.25, what='замах искры: втягивание перед рывком', align='peak', reverse=True)
 place(fx, 'stone', 12.0, -10, pitch=0.6, what='рывок искры (толчок о мостовую)', dur=0.5, fo=0.2)
@@ -189,7 +189,7 @@ fx += highpass(crk, 900) * cgain[:, None]
 journal.append((9.9, 297, 'Огненный треск плазмы искры (громкость по скорости) — до 47.7 с', 'sparks', -24, 0, 1, 'Эффекты'))
 # ворота вырастают и вспыхивают
 for k, t in enumerate([12.92, 17.54, 20.31]):   # ворота встают на долях за ~1,4 с до проезда искры
-    place(fx, 'stone', t, -9, pan=-0.2 + 0.2 * k, pitch=1.5, what=f'ворота {k + 1} вырастают из асфальта', dur=0.7, fo=0.25)
+    place(fx, 'stone', t, -9, pan=-0.2 + 0.2 * k, pitch=0.85 + 0.05 * k, what=f'ворота {k + 1} вырастают из асфальта', dur=0.7, fo=0.25)
     place(fx, 'switch1', t, -10, pan=-0.2 + 0.2 * k, pitch=0.5, what=f'ворота {k + 1}: механический щелчок', dur=0.3, fo=0.1)
 for k, t in enumerate([14.31, 18.46, 21.69]):
     place(fx, 'flyby', t + 0.08, -13, pan=0.25 * (1 if k % 2 else -1), pitch=1.0 + 0.06 * k, what='искра проносится под воротами', align='peak')
@@ -218,7 +218,7 @@ for k2, (t, pn) in enumerate([(44.25, -0.55), (44.95, 0.5), (45.6, -0.45), (46.2
     place(fx, 'whooshC', t, -14 - k2, pan=pn, pitch=1.05 + 0.06 * k2, what='искра проносится по кольцу вокруг павильона', align='peak')
 place(fx, 'door', 47.45, -7, what='двери открываются', dur=1.2, fo=0.4)
 for k, t in enumerate([47.55, 47.75]):   # касания ступеней в сцене — до входа в дверь
-    place(fx, 'boom1', t, -11 - 2 * k, pitch=1.3 + 0.1 * k, what='искра прыгает по ступеням', align='peak', fo=0.12)
+    place(fx, 'boom1', t, -11 - 2 * k, pitch=1.1 + 0.08 * k, what='искра прыгает по ступеням', align='peak', fo=0.12)
 # вспышка павильона
 place(fx, 'ignite', 48.0, -4, what='ВСПЫШКА павильона (свет изнутри)', fo=1.2)
 place(fx, 'boom2', 48.0, -7, pitch=0.75, what='вспышка (низ)', fo=1.0)
@@ -232,12 +232,12 @@ place(fx, 'shimmer', 53.7, -9, what='город складывается в ло
 place(fx, 'shimmer', 57.2, -13, pitch=1.2, what='блик на логотипе под финальную ноту', fo=1.5)
 
 for k3, t in enumerate([14.31, 18.46, 21.69]):
-    place(fx, 'stone', t + 0.35, -13, pan=-0.15 + 0.15 * k3, pitch=1.35, what=f'ворота {k3 + 1} уходят в асфальт', dur=0.6, fo=0.25)
+    place(fx, 'stone', t + 0.35, -13, pan=-0.15 + 0.15 * k3, pitch=0.8 + 0.05 * k3, what=f'ворота {k3 + 1} уходят в асфальт', dur=0.6, fo=0.25)
     place(fx, 'switch1', t + 0.35, -10, pan=-0.15 + 0.15 * k3, pitch=0.5, what=f'ворота {k3 + 1}: механический щелчок', dur=0.3, fo=0.1)
 place(fx, 'whooshA', 40.61, -18, pitch=0.85, what='камера опускается за искру (порыв на склейке музыки)', align='peak')
 
 # ударные слои в начале медленных звуков: у события есть чёткая атака в нужный кадр
-place(fx, 'boom1', 44.0, -7, pitch=1.3, what='искра ударяется о кольцо площади', align='peak', fo=0.2)
+place(fx, 'boom1', 44.0, -7, pitch=1.0, what='искра ударяется о кольцо площади', align='peak', fo=0.2)
 place(fx, 'subwhoosh', 52.6, -9, pitch=0.7, what='дома проседают в доску (гул)', fi=0.05, fo=0.8)
 place(fx, 'pop', 53.7, -8, pitch=0.7, what='город складывается в логотип (щелчок)', dur=0.5, fo=0.15)
 place(fx, 'shimmer', 57.2, -12, pitch=1.4, what='блик на логотипе (звон)', fo=0.8)
