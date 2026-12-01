@@ -819,7 +819,7 @@ addP(new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 8), brass), 'шпиль')
 // портал-пиштак
 const PW = 5.0, PH = 7.2, PD = 1.1, PR = 6.05;
 const portal = new THREE.Group(); faceOut(portal, ENT, PR, YP); pav.add(portal);
-const pFrame = new THREE.Mesh(new THREE.ExtrudeGeometry(archOutline(PW, PH, 2.7, 3.75, 5.35), { depth: PD, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 24 }), tileMat);
+const pFrame = new THREE.Mesh(new THREE.ExtrudeGeometry(archOutline(PW, PH, 2.7, 3.75, 5.35), { depth: PD, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 2, curveSegments: 24 }), [tileMat, ganch]);   /* плитка только на лицевых гранях, верх и боковины — ганч */
 pFrame.position.z = -PD / 2; pFrame.castShadow = pFrame.receiveShadow = true; pFrame.userData.vzPart = 'портал'; portal.add(pFrame); pavParts.push(pFrame);
 const rim = new THREE.Shape(); rim.moveTo(-PW / 2 - 0.12, -0.0); rim.lineTo(PW / 2 + 0.12, 0); rim.lineTo(PW / 2 + 0.12, PH + 0.14); rim.lineTo(-PW / 2 - 0.12, PH + 0.14); rim.lineTo(-PW / 2 - 0.12, 0);
 const rimHole = new THREE.Path(); rimHole.moveTo(-PW / 2 + 0.28, 0.25); rimHole.lineTo(PW / 2 - 0.28, 0.25); rimHole.lineTo(PW / 2 - 0.28, PH - 0.3); rimHole.lineTo(-PW / 2 + 0.28, PH - 0.3); rimHole.lineTo(-PW / 2 + 0.28, 0.25); rim.holes.push(rimHole);
@@ -905,7 +905,10 @@ function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.
   mAdd(new THREE.SphereGeometry(0.05, 12, 8), brass, 10.52);
   addLandmark(mina, -29, -29, 'Минарет');
   const obel = new THREE.Group();
-  const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.5, 9, 4), plasterMat); ob.position.y = 4.5; ob.rotation.y = Math.PI / 4; obel.add(ob);
+  const ped = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.62, 0.9, 2, 0.03), stoneMat); ped.position.y = 0.31; obel.add(ped);   /* пьедестал по ширине вписан в круг искры */
+  const corn = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.08, 0.95, 2, 0.02), plasterMat); corn.position.y = 0.66; obel.add(corn);
+  const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, 8.3, 4), plasterMat); ob.position.y = 0.7 + 4.15; ob.rotation.y = Math.PI / 4; obel.add(ob);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.345, 0.22, 4, 1, true), new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.3, metalness: 1 })); band.position.y = 2.2; band.rotation.y = Math.PI / 4; obel.add(band);
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 4), new THREE.MeshStandardMaterial({ color: 0xffc35a, roughness: 0.25, metalness: 1 })); tip.position.y = 9.25; tip.rotation.y = Math.PI / 4; obel.add(tip);
   addLandmark(obel, 29, -29, 'Обелиск');
   for (const [x, z] of [[29, 29], [-29, 29]]) { const f = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.7, 0.4, 48), stoneMat); b.position.y = 0.2; f.add(b); addLandmark(f, x, z, 'Фонтан'); }
@@ -1152,6 +1155,8 @@ function glyph(fontName, ch, size, depth) {
 function adv(fontName, ch, size) { const f = fonts[fontName].data; const gl = f.glyphs[ch] || f.glyphs['?']; return (gl ? gl.ha : size * 0.5) * size / f.resolution; }
 const texts = [];
 let CUR_T = 0;
+const overlay = new THREE.Scene();   // слой надписей поверх сцены
+overlay.add(new THREE.HemisphereLight(0xdfe6ff, 0x30241c, 1.4)); { const dl = new THREE.DirectionalLight(0xfff1e0, 1.6); dl.position.set(-2, 4, 3); overlay.add(dl); }
 // мягкое овальное затемнение за надписью: читается на светлой площади и оранжевом куполе
 const SHADE_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#c8c8c8'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 class Txt {
@@ -1168,6 +1173,7 @@ class Txt {
     this.aSide = new THREE.MeshStandardMaterial({ color: ac.clone().multiplyScalar(0.85), emissive: ac, emissiveIntensity: this.emit * 0.3, roughness: 0.4, metalness: 0, transparent: true });
     if (o.flatCard) { this.mSide.color.copy(col); this.mSide.emissiveIntensity = this.emit; this.sideEmit = 1; this.aFace.color.setRGB(0, 0, 0); this.aFace.emissive.copy(C.logoOrange); this.aSide.color.setRGB(0, 0, 0); this.aSide.emissive.copy(C.logoOrange); this.accentFixed = true; }
     this.letters = []; this.width = 1; this.height = 1;
+    if (o.follow) { scene.remove(this.group); overlay.add(this.group); }
     if (o.follow) { this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: SHADE_TEX, transparent: true, opacity: 0, depthWrite: false, fog: false })); this.shade.position.z = -0.3; this.shade.renderOrder = -1; this.shade.userData.vzPart = 'затемнение'; this.inner.add(this.shade); }
     const self = this;
     this.group.userData.vzKnobs = [
@@ -1292,9 +1298,9 @@ const rig8 = t => { const u = s5(15.1, 17.7, t); const s = sp(t); const d = SP.p
 const rig9 = t => { const u = s5(17.5, 20.7, t); return rel(t, lerp(8.0, 9.5, u), lerp(5.5, 7.8, u), lerp(-1.6, -1.2, u), 9.5, 0.3, 35, 0.01, THREE.MathUtils.degToRad(-3) * Math.sin(u * Math.PI)); };
 const rig10 = t => { const u = s5(20.5, 23.3, t); return rel(t, lerp(9.5, 4.8, u), lerp(7.8, 1.6, Math.pow(u, 0.8)), lerp(-1.2, -0.6, u), lerp(9.5, 6, u), lerp(0.3, 1.0, u), lerp(35, 28, u), 0.008); };
 const C1 = new V3(-29, 0, -29), C2 = new V3(29, 0, -29);
-const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(24.2, [-27.4, 19, -28.7], [0, 0, 0], 32), kf(25.4, [-28.2, 27, -29.0], [0, 0, 0], 35), kf(27.3, [-21.5, 16, -29.6], [0, 0, 0], 35)]);   /* почти отвесно над минаретом: искру не закрывает ствол */
+const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(23.8, [-27.2, 22, -28.6], [0, 0, 0], 32), kf(24.5, [-28.3, 31, -29.0], [0, 0, 0], 34), kf(25.4, [-28.4, 32, -29.1], [0, 0, 0], 35), kf(27.3, [-21.5, 18, -29.6], [0, 0, 0], 35)]);   /* почти отвесно над минаретом: искру не закрывает ствол */
 const rig11 = t => { const k = rig11k(t); const s = sp(t); k.look = s.pos.clone().add(new V3(0, 0.5, 0)); k.ap = 0.008; k.up = UPY.clone().lerp(new V3(1, 0, 0), s5(23.5, 24.3, t) * (1 - s5(26.4, 27.2, t))).normalize(); k.roll = THREE.MathUtils.degToRad(-8) * Math.sin(s5(23.1, 27.3, t) * Math.PI); return k; };
-const rig12k = keyed([kf(27.1, [-21.5, 16, -29.6], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
+const rig12k = keyed([kf(27.1, [-21.5, 18, -29.6], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
 const rig12 = t => { const k = rig12k(t); const s = sp(t); const u = sstep(27.1, 31.8, t); k.look = s.pos.clone().lerp(new V3(8, 0, -16), u * 0.05); k.ap = 0.012; return k; };   /* общий план: сильная глубина резкости, как у снимка макета */
 const rig13 = t => {
   const s = sp(t); const target = s.pos.clone().add(new V3(-6.5, 5.0, -0.8)); const u = s5(31.6, 34.8, t);
@@ -1309,8 +1315,8 @@ const rig15 = t => { const u = s5(37.0, 39.8, t); const s = sp(t);
 const rig16 = t => { const u = s5(39.6, 44.2, t); const r = rel(t, lerp(7.5, 5.6, u), lerp(5.0, 2.4, u), lerp(0.4, 0.1, u), 6, 0.8, lerp(30, 28, u), 0.008); r.look.lerp(new V3(0, 3, 0), 0.35 * u); return r; };
 const rig17k = keyed([
   kf(44.0, [9.6, 3.4, -11.8], [0, 2.5, 0], 28),
-  kf(45.1, [E.x * 6 + PSIDE.x * 8, 22, E.z * 6 + PSIDE.z * 8], [0, 0.6, 0], 30),
-  kf(46.2, [E.x * 10.5, 29, E.z * 10.5], [0, 0.3, 0], 30),
+  kf(45.1, [E.x * 3 + PSIDE.x * 5, 34, E.z * 3 + PSIDE.z * 5], [0, 0.6, 0], 30),   /* выше и ближе к центру: кольцо площади не закрыто куполом */
+  kf(46.2, [E.x * 4, 38, E.z * 4], [0, 0.3, 0], 30),
   kf(47.3, [E.x * 15.2, 9.0, E.z * 15.2], [E.x * 4.8, 4.6, E.z * 4.8], 28),
   kf(47.8, [E.x * 15.6, 8.0, E.z * 15.6], [E.x * 4.5, 5.0, E.z * 4.5], 28),
 ]);
@@ -1389,7 +1395,7 @@ function setupTexts() {
     place: (tx) => { const sc = 3.4 / Math.max(tx.width * tx.st.size, 0.001); tx.group.scale.setScalar(sc); tx.group.position.copy(SIGN_POS).addScaledVector(E, 0.14); tx.group.rotation.set(0, Math.atan2(E.x, E.z), 0); },
     ignite: neonFn });
   new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.7, t1: 5.3, follow: { rel: 0.5, maxDist: 9, sy: -0.12, frac: 0.6 }, emit: 1.6 });
-  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, follow: { rel: 0.5, maxDist: 12, sy: 0.42, frac: 0.66 }, emit: 1.6 });
+  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, follow: { rel: 0.5, maxDist: 12, sy: -0.33, frac: 0.66 }, emit: 1.6 });
   new Txt({ name: 'Надпись: talab', text: 'talab', font: 'Inter Black', t0: 10.25, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.52, frac: 0.42 }, emit: 1.9 });
   new Txt({ name: 'Надпись: перевод', text: 'по-узбекски — «{спрос}»', t0: 10.6, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.37, frac: 0.6 }, emit: 1.6 });
   new Txt({ name: 'Надпись: мы создаём спрос', text: 'Мы создаём {спрос}\nна ваш бизнес', t0: 29.6, t1: 34.2, follow: { rel: 0.5, maxDist: 30, sy: 0.42, frac: 0.8 }, emit: 1.7 });
@@ -1496,6 +1502,7 @@ function renderFrame(n) {
     setTime(t, k, N, true);
     renderer.setRenderTarget(rtScene); renderer.setClearColor(0x000000, 1); renderer.clear(true, true, false);
     renderer.render(scene, camera);
+    if (overlay.children.some(o => o.visible && o.isGroup)) { renderer.clearDepth(); renderer.render(overlay, camera); }   /* надписи поверх сцены */
     mAcc.uniforms.tSrc.value = rtScene.texture; mAcc.uniforms.uW.value = 1 / N; pass(mAcc, rtAcc);
   }
   mPre.uniforms.tSrc.value = rtAcc.texture; mPre.uniforms.uTex.value.set(1 / RW, 1 / RH); pass(mPre, bl[0].d);

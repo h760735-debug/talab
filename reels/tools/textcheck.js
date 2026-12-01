@@ -7,7 +7,7 @@
     if (tx.t1 > 100 || tx.t0 < 0 || !String(tx.group.userData.vz).startsWith('Надпись')) continue;
     const rows = [];
     for (let t = tx.t0; t <= tx.t1 + 1e-6; t += 0.1) {
-      D.setTime(t, 0, 1, false); v.scene.updateMatrixWorld(true); cam.updateMatrixWorld();
+      D.setTime(t, 0, 1, false); v.scene.updateMatrixWorld(true); tx.group.updateMatrixWorld(true); cam.updateMatrixWorld();
       const w = tx.width / 2, h = tx.height / 2; let x0 = 9, x1 = -9, y0 = 9, y1 = -9, behind = 0, dmin = 1e9;
       for (const [cx, cy] of [[-w, -h], [w, -h], [w, h], [-w, h], [0, 0]]) {
         const p = new T.Vector3(cx, cy, 0).applyMatrix4(tx.inner.matrixWorld);
