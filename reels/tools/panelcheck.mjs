@@ -1,0 +1,16 @@
+import { createRequire } from 'node:module'; const require = createRequire(import.meta.url); const { chromium } = require('playwright');
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const ROOT = '/home/user/talab/reels';
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
+const server = http.createServer((req, res) => { const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0])); fs.readFile(p, (e, d) => { if (e) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': types[path.extname(p)] || 'application/octet-stream' }); res.end(d); }); });
+await new Promise(r => server.listen(0, r)); const port = server.address().port;
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const errors = []; page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+await page.goto(`http://localhost:${port}/panel_test.html`);
+await page.waitForFunction(() => window.sceneReady === true, null, { timeout: 120000 });
+await page.waitForTimeout(4000);
+const info = await page.evaluate(() => ({ text: document.body.innerText.slice(0, 4000), save: [...document.querySelectorAll('button')].map(b => b.innerText.trim()).filter(Boolean).slice(0, 40), audio: (window.vizaviScene.audio || []).length, frames: window.vizaviScene.frames, fps: window.vizaviScene.fps, w: window.vizaviScene.width, h: window.vizaviScene.height, saveQ: window.vizaviScene.saveQuality, knobs: window.vizaviScene.sceneKnobs.length }));
+await page.screenshot({ path: '/home/user/talab/reels/проверка/panel_check.png' });
+console.log(JSON.stringify({ errors, buttons: info.save, audio: info.audio, frames: info.frames, fps: info.fps, size: [info.w, info.h], saveQuality: info.saveQ, knobs: info.knobs, hasSave: info.text.includes('Сохранить видео') }, null, 1));
+await browser.close(); server.close();
