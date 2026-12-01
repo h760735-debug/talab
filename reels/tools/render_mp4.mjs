@@ -28,8 +28,12 @@ page.on('pageerror', e => console.log('pageerror:', e.message));
 await page.goto(`http://localhost:${port}/${args.page || 'dev.html'}?scale=${scale}&sub=${sub}`);
 await page.waitForFunction(() => window.sceneReady === true, null, { timeout: 180000 });
 
+// Цвет: RGB→YUV по матрице bt709 и метки bt709 в файле. Без этого ffmpeg берёт матрицу bt601
+// и не ставит меток, а телефоны и Instagram читают HD как bt709: зелёный темнеет, красный уходит в оранжевый.
 const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', '30', '-i', '-',
-  '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-maxrate', '16M', '-bufsize', '32M', '-pix_fmt', 'yuv420p', '-r', '30', '-g', '60', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
+  '-vf', 'scale=out_color_matrix=bt709:out_range=tv',
+  '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-maxrate', '16M', '-bufsize', '32M', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
+  '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-r', '30', '-g', '60', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
 const done = new Promise(r => ff.on('close', r));
 const t0 = Date.now();
 for (let f = from; f < to; f++) {
