@@ -170,7 +170,7 @@ place(fx, 'subwhoosh', 11.97, -16, pitch=1.25, what='замах искры: вт
 place(fx, 'stone', 12.0, -10, pitch=0.6, what='рывок искры (толчок о мостовую)', dur=0.5, fo=0.2)
 place(fx, 'sparks', 12.02, -14, pan=-0.1, pitch=1.2, what='искры из-под искры при рывке', dur=0.6, fo=0.3)
 # качение: петля, громкость и высота по скорости искры (ключи как в сцене)
-S_MARK = dict(cap1In=32.7, cap1Out=38.8, cap2In=96.6, cap2Out=102.7, plazaIn=134.2, spiralEnd=199.1, end=200.9)
+S_MARK = dict(cap1In=32.8, cap1Out=43.2, cap2In=101.0, cap2Out=111.4, plazaIn=143.1, spiralEnd=208.0, end=209.8)   # из журнала сцены: «spark path»
 keys = [(9.23, 0), (9.88, 1.1), (11.4, 2.45), (11.95, 2.62), (12.4, 3.6), (14.31, 8.45), (17.0, 15.6), (18.6, 20.2), (21.6, 28.4), (23.0, S_MARK['cap1In']), (25.2, S_MARK['cap1Out']), (27.0, S_MARK['cap1Out'] + 6), (31.5, S_MARK['cap1Out'] + 26), (34.5, S_MARK['cap1Out'] + 42), (36.6, S_MARK['cap2In']), (39.0, S_MARK['cap2Out']), (41.5, S_MARK['cap2Out'] + 10), (44.0, S_MARK['plazaIn']), (45.2, S_MARK['plazaIn'] + 22), (46.4, S_MARK['plazaIn'] + 44), (47.2, S_MARK['spiralEnd'] - 4), (47.75, S_MARK['end'] - 0.25), (48.0, S_MARK['end'])]
 kt = np.array([k[0] for k in keys]); ks = np.array([k[1] for k in keys])
 speed = np.interp(tt, (kt[:-1] + kt[1:]) / 2, np.diff(ks) / np.diff(kt))

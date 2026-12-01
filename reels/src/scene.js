@@ -217,34 +217,39 @@ boardMat.onBeforeCompile = sh => {
     uniform float uLogo; uniform vec3 uTL, uBR, uSide; float gTrack = 0., gDust = 0.;
     vec3 brandGrad(vec2 xz){ float t = clamp((xz.x + xz.y)/141.4*0.5 + 0.5, 0., 1.); return mix(mix(uTL, uSide, smoothstep(0., .5, t)), uBR, smoothstep(.5, 1., t)); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-    { vec2 w = vWP.xz; float paint = 0.;
-      float capM = max(max(step(length(w - vec2(-29., -29.)), 4.55), step(length(w - vec2(29., -29.)), 4.55)), max(step(length(w - vec2(29., 29.)), 4.55), step(length(w - vec2(-29., 29.)), 4.55)));
-      float avn = abs(w.y + 29.), nAv = step(abs(w.x), 48.6) * (1. - capM);   /* северный проспект размечен во всю длину, кольца у памятников без полос */
-      paint += step(avn, .045) * step(.45, fract(w.x/1.1)) * nAv;
-      paint += step(abs(avn - 2.32), .03) * nAv;
-      { // улицы сетки: осевая и зебры перед перекрёстками (раньше улицы были пустой доской и пропадали в темноте)
-        float SLm[8]; SLm[0] = -41.; SLm[1] = -29.; SLm[2] = -17.; SLm[3] = -5.; SLm[4] = 5.; SLm[5] = 17.; SLm[6] = 29.; SLm[7] = 41.;
-        float nx = 1e3, nz = 1e3, hz = 1.25;
-        for (int i = 0; i < 8; i++) { nx = min(nx, abs(w.x - SLm[i])); float dz = abs(w.y - SLm[i]); if (dz < nz) { nz = dz; hz = i == 1 ? 2.4 : 1.25; } }
-        float rr = length(w);
-        float avb = step(10.2, rr) * step(rr, 41.) * step(min(abs((w.x - w.y)*.70710678), abs((w.x + w.y)*.70710678)), 2.7);
-        float keep = (1. - max(max(avb, capM), step(rr, 10.4))) * step(abs(w.x), 48.6) * step(abs(w.y), 48.6);
-        float onX = step(nx, 1.25), onZ = step(nz, hz);
-        paint += keep * onX * (1. - onZ) * step(nx, .04) * step(.5, fract(w.y/1.1));
-        paint += keep * onZ * (1. - onX) * step(nz, .04) * step(.5, fract(w.x/1.1)) * step(hz, 1.3);
-        paint += keep * step(nx, 1.12) * step(hz + .14, nz) * step(nz, hz + .6) * step(.5, fract(w.x/.24));
-        paint += keep * step(nz, hz - .12) * step(1.39, nx) * step(nx, 1.85) * step(.5, fract(w.y/.24)); }
-      for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float u = (w.x + sg*w.y)*.70710678; float r = length(w);
-        paint += step(abs(lat), .045) * step(.45, fract(u/1.1)) * step(11.8, r) * step(r, 36.3);
-        paint += step(abs(abs(lat) - 2.32), .028) * step(11.8, r) * step(r, 36.3);
-        paint += step(abs(lat), 2.3) * step(10.4, r) * step(r, 11.4) * step(.5, fract(lat/.34)); }
+    { vec2 w = vWP.xz; float paint = 0., r = length(w);   // разметка только на главных дорогах: проспекты, бульвары, кольцо, развязки
+      float c1 = length(w - vec2(-29., -29.)), c2 = length(w - vec2(29., -29.)), c3 = length(w - vec2(29., 29.)), c4 = length(w - vec2(-29., 29.));
+      float cd = min(min(c1, c2), min(c3, c4)), outCap = step(5.05, cd);
+      float aL = min(abs((w.x - w.y)*.70710678), abs((w.x + w.y)*.70710678));
+      float nB = abs(w.y + 29.), sB = abs(w.y - 29.), wB = abs(abs(w.x) - 29.);
+      float inN = step(abs(w.x), 23.9), inW = step(abs(w.y), 23.9);
+      for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float u = (w.x + sg*w.y)*.70710678;
+        float on = step(15.9, r) * step(r, 35.8);
+        paint += on * step(abs(lat), .045) * step(.45, fract(u/1.1));
+        paint += on * step(abs(abs(lat) - 2.3), .028);
+        paint += step(abs(lat), 2.3) * (step(16.1, r) * step(r, 16.9) + step(34.6, r) * step(r, 35.4)) * step(.5, fract(lat/.34)); }   // зебры у кольца и у развязки
+      paint += inN * (step(nB, .03) + step(abs(nB - .09), .03)) ;                                       // двойная сплошная северного бульвара
+      paint += inN * step(abs(nB - 1.8), .035) * step(.45, fract(w.x/1.1)) + inN * step(abs(nB - 3.45), .03);
+      paint += inN * step(sB, .045) * step(.45, fract(w.x/1.1)) + inN * step(abs(sB - 2.27), .03);
+      paint += inW * step(wB, .045) * step(.45, fract(w.y/1.1)) + inW * step(abs(wB - 2.27), .03);
+      paint += step(abs(w.x), 23.4) * step(22.6, abs(w.x)) * (step(nB, 3.45) + step(sB, 2.27)) * step(.5, fract(w.y/.34));   // зебры у развязок
+      paint += step(abs(w.y), 23.4) * step(22.6, abs(w.y)) * step(wB, 2.27) * step(.5, fract(w.x/.34));
+      { float ang = atan(w.y, w.x), ra = step(12.4, r) * step(r, 15.6);   // кольцо вокруг площади
+        float mouth = step(aL, 2.6);
+        paint += ra * step(abs(r - 14.), .04) * step(.45, fract(ang * 14. / 1.1));
+        paint += step(abs(r - 12.55), .03) + step(abs(r - 15.45), .03) * (1. - mouth);
+        float ax = min(abs(w.x), abs(w.y));   // четыре перехода через кольцо к площади
+        paint += ra * step(ax, .5) * step(.5, fract(r/.34)); }
+      { float ca = 1. - outCap; float rd = cd;   // развязки вокруг памятников: полоса, края; въезды без края
+        float nc = max(max(step(aL, 2.6) * step(r, 41.1), step(nB, 3.7) * step(abs(w.x), 29.)), max(step(sB, 2.5) * step(abs(w.x), 29.), step(wB, 2.5) * step(abs(w.y), 29.)));
+        paint += ca * step(abs(rd - 3.3), .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1));
+        paint += step(abs(rd - 1.75), .03) + step(abs(rd - 4.85), .03) * (1. - nc); }
       { float tr = 0., du = 0.;   // следы жизни: колеи от шин и пыль у бордюров
-        for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = abs((w.x - sg*w.y)*.70710678); float u = (w.x + sg*w.y)*.70710678; float r = length(w); float on = step(11.8, r) * step(r, 36.3);
+        for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = abs((w.x - sg*w.y)*.70710678); float u = (w.x + sg*w.y)*.70710678; float on = step(15.9, r) * step(r, 35.8);
           tr += on * (smoothstep(.17, .0, abs(lat - .62)) + smoothstep(.17, .0, abs(lat - 1.72))) * (.5 + .5*bn(vec2(u*.6, lat*3.)));
-          du += on * smoothstep(1.85, 2.38, lat) * step(lat, 2.4) * bn(vec2(u*1.2, lat*2.)); }
-        float an = abs(w.y + 29.), on2 = nAv;
-        tr += on2 * (smoothstep(.17, .0, abs(an - .62)) + smoothstep(.17, .0, abs(an - 1.72))) * (.5 + .5*bn(vec2(w.x*.6, an*3.)));
-        du += on2 * smoothstep(1.85, 2.38, an) * step(an, 2.42) * bn(vec2(w.x*1.2, an*2.));
+          du += on * smoothstep(1.85, 2.4, lat) * step(lat, 2.45) * bn(vec2(u*1.2, lat*2.)); }
+        tr += inN * (smoothstep(.17, .0, abs(nB - .95)) + smoothstep(.17, .0, abs(nB - 2.6))) * (.5 + .5*bn(vec2(w.x*.6, nB*3.)));
+        du += inN * smoothstep(3.0, 3.58, nB) * step(nB, 3.6) * bn(vec2(w.x*1.2, nB*2.));
         gTrack = clamp(tr, 0., 1.) * (1. - uLogo); gDust = clamp(du, 0., 1.) * (1. - uLogo);
         diffuseColor.rgb *= 1. - .48*gTrack; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32, .33, .36), gDust*.38); }
       paint = clamp(paint, 0., 1.) * (1. - uLogo);
@@ -255,13 +260,7 @@ boardMat.onBeforeCompile = sh => {
     roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07 - .1*gTrack + .25*gDust, .26, 1.);   /* асфальт не зеркало: свет искры даёт мягкий отсвет, а не отдельную точку-солнце */`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     totalEmissiveRadiance += brandGrad(vWP.xz) * uLogo;
-    { // ночные улицы между кварталами: тёплый свет фонарей на асфальте — дома не висят в пустоте
-      vec2 w = vWP.xz; float sx = 1e3, sz = 1e3; float SL[8]; SL[0] = -41.; SL[1] = -29.; SL[2] = -17.; SL[3] = -5.; SL[4] = 5.; SL[5] = 17.; SL[6] = 29.; SL[7] = 41.;
-      for (int i = 0; i < 8; i++) { sx = min(sx, abs(w.x - SL[i])); sz = min(sz, abs(w.y - SL[i])); }
-      float inB = step(abs(w.x), 48.) * step(abs(w.y), 48.) * step(14.5, length(w));
-      float st = max(smoothstep(1.6, 0.3, sx), smoothstep(1.6, 0.3, sz)) * inB;
-      float pools = .45 + .55 * smoothstep(.35, .9, bn(w * .55));
-      totalEmissiveRadiance += vec3(1., .62, .3) * st * pools * .05 * (1. - uLogo); }`);
+    /* свет на дорогах — от фонарей вдоль главных дорог и аллей */`);
 };
 // стол студии: тёмно-синий, тонкая сетка и синее свечение, как на фирменной картинке
 const tableMat = new THREE.MeshStandardMaterial({ color: 0x040822, roughness: 0.62, metalness: 0 });
@@ -377,16 +376,31 @@ function inBoard(x, z, m = 0) { const h = 50 - m, r = BR - m, ax = Math.abs(x), 
 function distSeg(x, z, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az; const t = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(ax + vx * t - x, az + vz * t - z); }
 const dX = (x, z) => Math.min(distSeg(x, z, -29, -29, 29, 29), distSeg(x, z, 29, -29, -29, 29));
 const STREETS = [-41, -29, -17, -5, 5, 17, 29, 41];
-const SW = v => (v === -29 ? 6.6 : 2.5);   // ширина улиц по Z (северный проспект шире)
+const SW = v => (v === -29 ? 9.6 : 2.5);   // полоса между кварталами по Z: у северного бульвара шире (бульвар 7,2 + тротуары)
+// ---------------------------------------------------------------- главные дороги (остальные линии сетки — пешеходные аллеи)
+// Машинные: 4 проспекта от кольца к памятникам (логотип X), кольцо вокруг площади, развязки вокруг памятников,
+// бульвары между памятниками по квадрату (северный шире — по нему едет искра). Проезжая часть — доска макета,
+// всё остальное — плиты тротуара высотой SIDEW (контур строится по roadSD = 0, круги круглые).
+const SIDEW = 0.15, AV_HALF = 2.45, CAP_ISL = 1.6, CAP_R = 5.0, CAP_ARC = 2.6, RING_IN = 12.4, RING_OUT = 15.6, NAV_HALF = 3.6, BLV_HALF = 2.4;
+const avLat = (x, z) => Math.min(Math.abs((x - z) * R2), Math.abs((x + z) * R2));
+function roadSD(x, z) {   // знаковое расстояние до края проезжей части: меньше нуля — на дороге
+  const r = Math.hypot(x, z), cEnd = 29 - CAP_ISL - 0.05;
+  let sd = Math.max(RING_IN - r, r - RING_OUT);                                                          // кольцо вокруг площади
+  sd = Math.min(sd, Math.max(avLat(x, z) - AV_HALF, 14 - r, r - (41.01 - CAP_ISL - 0.05)));                 // проспекты к памятникам
+  sd = Math.min(sd, Math.max(Math.abs(z + 29) - NAV_HALF, Math.abs(x) - cEnd));                            // северный бульвар
+  sd = Math.min(sd, Math.max(Math.abs(z - 29) - BLV_HALF, Math.abs(x) - cEnd));                            // южный
+  sd = Math.min(sd, Math.max(Math.abs(Math.abs(x) - 29) - BLV_HALF, Math.abs(z) - cEnd));                  // западный и восточный
+  for (const [cx, cz] of CAPS) { const d = Math.hypot(x - cx, z - cz); sd = Math.min(sd, Math.max(CAP_ISL - d, d - CAP_R)); }   // развязки
+  return sd;
+}
 const SWX = v => 2.5;
 
 const bld = [];           // дома: {x,z,w,d,h,rot,glass,kind}
 const R = rng(20261130);
-function canPlace(x, z, hd, frontage = false) {
-  if (!inBoard(x, z, 2.2 + hd)) return false;
-  if (Math.hypot(x, z) < 14.5 + hd) return false;
-  if (!frontage && dX(x, z) < BH + 0.6 + 4.7 + hd * 0.7) return false;
-  for (const [cx, cz] of CAPS) if (Math.hypot(x - cx, z - cz) < 5.8 + hd) return false;
+function canPlace(x, z, w, d) {   // лот: тротуар не уже 0,9 от любой главной дороги, площадь с кольцом свободна
+  const hd = Math.hypot(w, d) / 2;
+  if (!inBoard(x, z, 2.2 + hd * 0.6) || Math.hypot(x, z) < 17.2 + hd * 0.8) return false;
+  for (const fx of [-0.5, 0, 0.5]) for (const fz of [-0.5, 0, 0.5]) if (roadSD(x + fx * w, z + fz * d) < 0.9) return false;
   if (Math.hypot(x - TV[0], z - TV[1]) < 4.5 + hd) return false;
   return true;
 }
@@ -404,7 +418,7 @@ function canPlace(x, z, hd, frontage = false) {
       const cx = (lx0 + lx1) / 2, cz = (lz0 + lz1) / 2, w = lx1 - lx0, d = lz1 - lz0;
       if (w < 1.4 || d < 1.4) continue;
       const hd = Math.hypot(w, d) / 2;
-      if (!canPlace(cx, cz, hd * 0.6)) continue;
+      if (!canPlace(cx, cz, w, d)) continue;
       let h = 2.4 + R() * 5.5; if (R() < 0.16) h += 4 + R() * 6;
       let glass = 0;
       if (cx > 4 && cx < 28 && cz > -25.5 && cz < -18) { h = 15 + R() * 15; glass = 1; }        // «Ташкент-Сити» у проспекта
@@ -414,24 +428,12 @@ function canPlace(x, z, hd, frontage = false) {
   }
 }
 const ARMS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-// ---------------------------------------------------------------- дороги и кварталы
-// Проезжая часть — доска макета; квартал — плита тротуара высотой SIDEW с бордюром (плиты строятся у тротуаров).
-const SIDEW = 0.15, AV_HALF = 2.45, CAP_R = 4.4;
-const RHX = () => 1.25, RHZ = v => (v === -29 ? 2.4 : 1.25);   // полуширина проезжей части улиц сетки
-const avLat = (x, z) => Math.min(Math.abs((x - z) * R2), Math.abs((x + z) * R2));
-function roadSD(x, z) {   // знаковое расстояние до края проезжей части: меньше нуля — на дороге
-  let sd = 1e9;
-  for (const v of STREETS) sd = Math.min(sd, Math.abs(x - v) - RHX(v), Math.abs(z - v) - RHZ(v));
-  const r = Math.hypot(x, z); if (r > 10.2 && r < 41) sd = Math.min(sd, avLat(x, z) - AV_HALF);
-  for (const [cx, cz] of CAPS) sd = Math.min(sd, Math.hypot(x - cx, z - cz) - CAP_R);
-  return sd;
-}
 // дозаполнение кварталов: свободные места занимают дома (растр занятости 0,25 см).
 // Вдоль проспектов — ряд домов фасадом к проспекту, дальше — дома по сетке. Дома, которые в каком-то кадре
 // заслоняют искру или встают на пути камеры, понижаются или убираются после расчёта камеры (clearSight в init).
 {
   const N = 400, S = 0.25, occ = new Uint8Array(N * N), RI = rng(20261201);
-  const free = (x, z) => inBoard(x, z, 1.4) && roadSD(x, z) > 0.6 && Math.hypot(x, z) > 15.5 && Math.hypot(x - TV[0], z - TV[1]) > 4.6 && Math.hypot(x - TVP[0], z - TVP[1]) > 4.6;
+  const free = (x, z) => inBoard(x, z, 1.4) && roadSD(x, z) > 0.9 && Math.hypot(x, z) > 17.2 && Math.hypot(x - TV[0], z - TV[1]) > 4.6 && Math.hypot(x - TVP[0], z - TVP[1]) > 4.6;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (!free(-50 + (i + 0.5) * S, -50 + (j + 0.5) * S)) occ[j * N + i] = 1;
   const cellsOf = (b, pad, fn) => {   // клетки прямоугольника дома с поворотом; fn вернул false — прервать
     const c = Math.cos(b.rot), s = Math.sin(b.rot), hw = b.w / 2 + pad, hd = b.d / 2 + pad, Rr = Math.hypot(hw, hd);
@@ -445,7 +447,7 @@ function roadSD(x, z) {   // знаковое расстояние до края
   };
   bld.forEach(b => cellsOf(b, 0.45, k => { occ[k] = 1; }));
   const place = b => { if (!cellsOf(b, 0.2, k => !occ[k])) return false; cellsOf(b, 0.45, k => { occ[k] = 1; }); b.infill = true; bld.push(b); return true; };
-  const capH = (x, z, h) => Math.min(h, 3 + 0.45 * Math.max(0, Math.hypot(x, z) - 15.5));   // у площади ниже: павильон виден на общих планах
+  const capH = (x, z, h) => Math.min(h, 3 + 0.45 * Math.max(0, Math.hypot(x, z) - 17.2));   // у площади ниже: павильон виден на общих планах
   const city = (x, z) => x > 4 && x < 28 && z > -25.5 && z < -18;                             // «Ташкент-Сити» у северного проспекта
   for (const [sx, sz] of ARMS) {   // фасадом к проспекту: местная ось z — вдоль проспекта
     const ax = new V3(sx * R2, 0, sz * R2), nrm = new V3(-ax.z, 0, ax.x), rot = Math.atan2(ax.x, ax.z);
@@ -479,11 +481,14 @@ function buildSparkPath() {
   const line = (a, b, step = 0.25) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let i = 1; i <= n; i++) push(lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)); };
   const arc = (cx, cz, r, d0, d1) => { const n = Math.ceil(Math.abs(d1 - d0) / 2); for (let i = 1; i <= n; i++) { const a = THREE.MathUtils.degToRad(lerp(d0, d1, i / n)); push(cx + r * Math.cos(a), cz + r * Math.sin(a)); } };
   const mk = {};
+  const RA = CAP_ARC, NW = (u, l) => [E.x * u + PSIDE.x * l, E.z * u + PSIDE.z * l], NE = (u, l) => [R2 * u + R2 * l, -R2 * u + R2 * l];   // u — от центра, l — вбок
   push(I0.x, I0.z);
-  line([I0.x, I0.z], [-29 + 1.5 * R2, -29 - 1.5 * R2]); mk.cap1In = pts.length - 1;
-  arc(-29, -29, 1.5, -45, -270); mk.cap1Out = pts.length - 1;
-  line([-29, -27.5], [29, -27.5]); mk.cap2In = pts.length - 1;
-  arc(29, -29, 1.5, 90, -135); mk.cap2Out = pts.length - 1;
+  line([I0.x, I0.z], NW(35.6, 1.5));                                                   // по своей полосе проспекта до развязки
+  line(NW(35.6, 1.5), [-29 + RA * R2, -29 - RA * R2]); mk.cap1In = pts.length - 1;      // въезд на круг
+  arc(-29, -29, RA, -45, -270); mk.cap1Out = pts.length - 1;                            // вокруг часовой башни по дороге, мимо постамента
+  line([-29, -29 + RA], [29, -29 + RA]); mk.cap2In = pts.length - 1;                    // северный бульвар
+  arc(29, -29, RA, 90, -135); mk.cap2Out = pts.length - 1;                              // вокруг обелиска
+  line([pts[pts.length - 1].x, pts[pts.length - 1].z], NE(35.6, -1.5));                // съезд на свою полосу проспекта
   let x = pts[pts.length - 1].x, z = pts[pts.length - 1].z;
   while (Math.hypot(x, z) > 9.4) { x -= R2 * 0.25; z += R2 * 0.25; push(x, z); }
   mk.plazaIn = pts.length - 1;
@@ -615,42 +620,76 @@ const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 // ---------------------------------------------------------------- проспекты: тротуары, деревья, фонари
 const props = [];  // всё, что уходит в доску в финале: {obj, base:y, h, sinkT}
 function sinkT(x, z, i = 0) { return 52.55 + 1.25 * (1 - sat(Math.hypot(x, z) / 70)) + hash1(i * 1.7 + x) * 0.12; }
-// тротуары: каждый квартал — сплошная плита с бордюром. Прямоугольник между улицами обрезается краем доски,
-// проезжей частью диагональных проспектов и кольцом вокруг памятника в конце проспекта.
-const slabPieces = [];
-{
-  const clipHalf = (poly, nx, nz, c) => { const out = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length];
-    const da = nx * a[0] + nz * a[1] - c, db = nx * b[0] + nz * b[1] - c; if (da >= 0) out.push(a);
-    if ((da >= 0) !== (db >= 0)) { const k = da / (da - db); out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); } } return out; };
-  const boardPoly = []; { const h = 50 - 0.75, r = BR - 0.75, c = h - r; for (const [qx, qz, a0] of [[1, 1, 0], [-1, 1, 90], [-1, -1, 180], [1, -1, 270]]) for (let k = 0; k <= 8; k++) { const a = (a0 + k * 90 / 8) * Math.PI / 180; boardPoly.push([qx * c + r * Math.cos(a), qz * c + r * Math.sin(a)]); } }
-  const clipConvex = (poly, cp) => { for (let i = 0; i < cp.length && poly.length; i++) { const p = cp[i], q = cp[(i + 1) % cp.length], nx = -(q[1] - p[1]), nz = q[0] - p[0]; poly = clipHalf(poly, nx, nz, nx * p[0] + nz * p[1]); } return poly; };
-  const area = poly => { let a = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
-  const cent = poly => poly.reduce((s, p) => [s[0] + p[0] / poly.length, s[1] + p[1] / poly.length], [0, 0]);
-  const xs = [-50, ...STREETS, 50];
-  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < xs.length - 1; j++) {
-    const x0 = i ? xs[i] + RHX(xs[i]) : -50, x1 = i + 1 < xs.length - 1 ? xs[i + 1] - RHX(xs[i + 1]) : 50;
-    const z0 = j ? xs[j] + RHZ(xs[j]) : -50, z1 = j + 1 < xs.length - 1 ? xs[j + 1] - RHZ(xs[j + 1]) : 50;
-    let parts = [clipConvex([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], boardPoly)];
-    for (const sg of [1, -1]) { const nx = R2, nz = -sg * R2, next = [];   // проезжая часть диагонального проспекта
-      for (const p of parts) { if (p.length < 3 || Math.hypot(...cent(p)) > 44) { next.push(p); continue; } next.push(clipHalf(p, nx, nz, AV_HALF), clipHalf(p, -nx, -nz, AV_HALF)); }
-      parts = next; }
-    for (const [kx, kz] of CAPS) parts = parts.map(p => { if (p.length < 3 || !p.some(v => Math.hypot(v[0] - kx, v[1] - kz) < CAP_R + 0.3)) return p;
-      const [cx, cz] = cent(p), dx = cx - kx, dz = cz - kz, L = Math.hypot(dx, dz) || 1; return clipHalf(p, dx / L, dz / L, (dx * kx + dz * kz) / L + CAP_R); });   /* срез угла у кольца */
-    for (const p of parts) if (p.length >= 3 && area(p) > 0.6 && Math.hypot(...cent(p)) > 4) slabPieces.push(p);
+// тротуары: всё, что не главная дорога, — плита высотой SIDEW с бордюром. Контур — линия roadSD = 0, найденная
+// по сетке 0,1 (marching squares) и упрощённая: кольцо и развязки круглые, края проспектов прямые.
+function boardSD(x, z) { const h = 50 - 0.75, r = BR - 0.75, qx = Math.abs(x) - (h - r), qz = Math.abs(z) - (h - r); return -(Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r); }
+const slabLoops = (() => {
+  const S = 0.1, N = 1001, X = i => -50 + i * S, f = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) f[j * N + i] = Math.min(roadSD(X(i), X(j)), boardSD(X(i), X(j)));
+  const pt = new Map(), adj = new Map();
+  const P = (i0, j0, i1, j1) => { const a = f[j0 * N + i0], b = f[j1 * N + i1], k = a / (a - b); return [X(i0) + (X(i1) - X(i0)) * k, X(j0) + (X(j1) - X(j0)) * k]; };
+  const Hk = (i, j) => { const k = 'h' + i + '_' + j; if (!pt.has(k)) pt.set(k, P(i, j, i + 1, j)); return k; };
+  const Vk = (i, j) => { const k = 'v' + i + '_' + j; if (!pt.has(k)) pt.set(k, P(i, j, i, j + 1)); return k; };
+  const link = (a, b) => { if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []); adj.get(a).push(b); adj.get(b).push(a); };
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const a0 = f[j * N + i] > 0, a1 = f[j * N + i + 1] > 0, a2 = f[(j + 1) * N + i + 1] > 0, a3 = f[(j + 1) * N + i] > 0;
+    const c = (a0 ? 1 : 0) | (a1 ? 2 : 0) | (a2 ? 4 : 0) | (a3 ? 8 : 0); if (c === 0 || c === 15) continue;
+    const B = () => Hk(i, j), T = () => Hk(i, j + 1), L = () => Vk(i, j), Rr = () => Vk(i + 1, j);
+    const mid = (f[j * N + i] + f[j * N + i + 1] + f[(j + 1) * N + i + 1] + f[(j + 1) * N + i]) / 4 > 0;
+    switch (c) {
+      case 1: case 14: link(L(), B()); break;   case 2: case 13: link(B(), Rr()); break;
+      case 3: case 12: link(L(), Rr()); break;  case 4: case 11: link(Rr(), T()); break;
+      case 6: case 9: link(B(), T()); break;    case 7: case 8: link(L(), T()); break;
+      case 5: if (mid) { link(B(), Rr()); link(T(), L()); } else { link(L(), B()); link(Rr(), T()); } break;
+      case 10: if (mid) { link(L(), B()); link(Rr(), T()); } else { link(B(), Rr()); link(T(), L()); } break;
+    }
   }
-}
+  const dp = (pts, eps) => {   // упрощение Дугласа–Пекера (незамкнутая цепочка)
+    if (pts.length < 3) return pts; const [ax, az] = pts[0], [bx, bz] = pts[pts.length - 1], L = Math.hypot(bx - ax, bz - az) || 1e-9;
+    let mi = 0, md = 0; for (let k = 1; k < pts.length - 1; k++) { const d = Math.abs((bx - ax) * (az - pts[k][1]) - (ax - pts[k][0]) * (bz - az)) / L; if (d > md) { md = d; mi = k; } }
+    return md > eps ? dp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(dp(pts.slice(mi), eps)) : [pts[0], pts[pts.length - 1]]; };
+  const loops = [], seen = new Set();
+  for (const k0 of adj.keys()) { if (seen.has(k0)) continue; const loop = []; let prev = null, cur = k0;
+    while (!seen.has(cur)) { seen.add(cur); loop.push(pt.get(cur)); const nb = adj.get(cur); const nx = nb[0] !== prev ? nb[0] : nb[1]; prev = cur; cur = nx; if (cur === undefined) break; }
+    if (loop.length < 8) continue;
+    let far = 0, fd = 0; for (let k = 1; k < loop.length; k++) { const d = Math.hypot(loop[k][0] - loop[0][0], loop[k][1] - loop[0][1]); if (d > fd) { fd = d; far = k; } }
+    const sim = dp(loop.slice(0, far + 1), 0.012).slice(0, -1).concat(dp(loop.slice(far).concat([loop[0]]), 0.012).slice(0, -1));
+    let a = 0; for (let k = 0; k < sim.length; k++) { const q = sim[k], r = sim[(k + 1) % sim.length]; a += q[0] * r[1] - r[0] * q[1]; }
+    if (Math.abs(a / 2) > 0.3) loops.push(sim);
+  }
+  return loops;
+})();
+const slabPieces = (() => {   // контур внутри другого контура — дыра
+  const inside = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > p[1]) !== (zj > p[1]) && p[0] < (xj - xi) * (p[1] - zi) / (zj - zi) + xi) c = !c; } return c; };
+  const depth = slabLoops.map((l, i) => slabLoops.reduce((n, m, j) => n + (j !== i && inside(l[0], m) ? 1 : 0), 0));
+  return slabLoops.map((l, i) => depth[i] % 2 ? null : { outer: l, holes: slabLoops.filter((m, j) => depth[j] === depth[i] + 1 && inside(m[0], l)) }).filter(Boolean);
+})();
 const pavingMat = new THREE.MeshStandardMaterial({ color: 0x7c869d, roughness: 0.82 });
-pavingMat.onBeforeCompile = sh => {   // плитка 0,26 см со швами; бордюр светлее
+pavingMat.onBeforeCompile = sh => {   // плитка 0,26 см со швами; аллеи — тёплая кладка вдоль аллеи; кольцо у площади — концентрический камень; бордюр светлее
   withWorldPos(sh);
   sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-    { vec3 wn = normalize(cross(dFdx(vWP), dFdy(vWP)));
-      if (abs(wn.y) > .5) { vec2 g = vWP.xz / .26; vec2 f = abs(fract(g) - .5); float joint = smoothstep(.41, .48, max(f.x, f.y));
-        diffuseColor.rgb *= (.88 + .16 * bh(floor(g))) * (1. - .32 * joint) * (.92 + .16 * bn(vWP.xz * .7)); }
-      else diffuseColor.rgb *= 1.3; }`);
+    { vec3 wn = normalize(cross(dFdx(vWP), dFdy(vWP))); vec2 w = vWP.xz; float r = length(w);
+      if (abs(wn.y) > .5) {
+        float SLm[8]; SLm[0] = -41.; SLm[1] = -29.; SLm[2] = -17.; SLm[3] = -5.; SLm[4] = 5.; SLm[5] = 17.; SLm[6] = 29.; SLm[7] = 41.;
+        float ax = 1e3, az = 1e3; for (int i = 0; i < 8; i++) { ax = min(ax, abs(w.x - SLm[i])); az = min(az, abs(w.y - SLm[i])); }
+        float alley = step(17., r) * max(step(ax, 1.25), step(az, 1.25));
+        float ring = step(10., r) * step(r, 12.45);
+        vec2 g = w / .26; vec2 f = abs(fract(g) - .5); float joint = smoothstep(.41, .48, max(f.x, f.y)); float tone = .88 + .16 * bh(floor(g));
+        if (alley > .5) {   // кладка вдоль аллеи (кирпич 0,36 × 0,18 со сдвигом рядов), по оси — тёмная брусчатка
+          vec2 q = ax < az ? vec2(w.y, w.x) : w; q /= vec2(.36, .18); q.x += .5 * mod(floor(q.y), 2.); vec2 fq = abs(fract(q) - .5);
+          joint = smoothstep(.43, .49, max(fq.x * .5 + .25, fq.y)); tone = .9 + .14 * bh(floor(q) + 3.1);
+          diffuseColor.rgb *= vec3(1.16, 1.06, .93); diffuseColor.rgb *= 1. - .35 * step(min(ax, az), .13);
+        } else if (ring > .5) {   // кольцо у площади: камень кольцами по 0,45 и лучами
+          float rr = abs(fract(r / .45) - .5), ry = abs(fract(atan(w.y, w.x) / 6.2831853 * 96. + floor(r / .45) * .5) - .5);
+          joint = 1. - smoothstep(.0, .06, min(rr * .9, ry * r * .1)); tone = .9 + .12 * bh(vec2(floor(r / .45), floor(atan(w.y, w.x) * 15.3)));
+          diffuseColor.rgb *= vec3(1.08, 1.05, 1.0);
+        }
+        diffuseColor.rgb *= tone * (1. - .32 * joint) * (.92 + .16 * bn(w * .7));
+      } else diffuseColor.rgb *= 1.3; }`);
 };
-const slabs = new THREE.Mesh(mergeGeometries(slabPieces.map(p => { const g = new THREE.ExtrudeGeometry(new THREE.Shape(p.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: SIDEW, bevelEnabled: false }); g.rotateX(-Math.PI / 2); return g; })), pavingMat);
+const slabs = new THREE.Mesh(mergeGeometries(slabPieces.map(p => { const sh = new THREE.Shape(p.outer.map(([x, z]) => new THREE.Vector2(x, -z))); for (const h of p.holes) sh.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z)))); const g = new THREE.ExtrudeGeometry(sh, { depth: SIDEW, bevelEnabled: false, curveSegments: 1 }); g.rotateX(-Math.PI / 2); return g; })), pavingMat);
 slabs.receiveShadow = true; slabs.userData.vz = 'Тротуары кварталов'; scene.add(slabs);
-log('sidewalk slabs', slabPieces.length);
+log('sidewalk slabs', slabPieces.length, 'contour points', slabLoops.reduce((n, l) => n + l.length, 0));
 function setWalkMatrices(t) { slabs.position.y = -0.6 * s5(53.0, 53.8, t); }   // в финале плиты уходят в доску вместе с городом
 // высота земли под ногами: дорога 0, тротуар SIDEW (плавно через бордюр), площадь — её верх
 function groundY(x, z) { if (Math.hypot(x, z) < 10.05) return Y0; return SIDEW * sstep(-0.04, 0.1, roadSD(x, z)); }
@@ -658,19 +697,32 @@ function groundY(x, z) { if (Math.hypot(x, z) < 10.05) return Y0; return SIDEW *
 const trees = [];
 for (const [sx, sz] of ARMS) {
   const ax = new V3(sx * R2, 0, sz * R2), nrm = new V3(-ax.z, 0, ax.x);
-  for (const side of [-1, 1]) for (let u = 11.4; u < 37.8; u += 1.65) {
+  for (const side of [-1, 1]) for (let u = 16.6; u < 35.6; u += 1.65) {   /* только между кольцом и развязкой */
     if (Math.abs(u - 24.04) < 1.8) continue;
     const off = AV_HALF + 0.3, x = ax.x * u + nrm.x * off * side, z = ax.z * u + nrm.z * off * side;   /* деревья у бордюра */
     trees.push({ x, z, r: 0.36 + hash1(u * 7 + side + sx * 3) * 0.12, h: 0.75 + hash1(u * 3 + sz) * 0.25 });
   }
 }
-for (const zz of [-29 - 2.65, -29 + 2.65]) for (let x = -25.5; x <= 25.5; x += 1.8) if (Math.abs(x) > 1.2) trees.push({ x, z: zz, r: 0.34 + hash1(x * 5 + zz) * 0.1, h: 0.7 + hash1(x) * 0.2 });
+for (const zz of [-29 - (NAV_HALF + 0.45), -29 + (NAV_HALF + 0.45)]) for (let x = -23.4; x <= 23.4; x += 1.8) trees.push({ x, z: zz, r: 0.34 + hash1(x * 5 + zz) * 0.1, h: 0.7 + hash1(x) * 0.2 });
 for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; if (Math.abs(Math.cos(a - Math.PI * 1.25)) > 0.93) continue; if (Math.hypot(Math.cos(a) * 8.9 - I0.x, Math.sin(a) * 8.9 - I0.z) < 3.0) continue; /* не заслонять удар искры */ trees.push({ x: Math.cos(a) * 8.9, z: Math.sin(a) * 8.9, r: 0.42, h: 0.8 }); }
+// аллеи на месте улиц сетки: отрезки между главными дорогами — для деревьев, фонарей и гуляющих людей
+const ALLEY = [];
+for (const v of STREETS) for (const axis of [0, 1]) { let a = null;
+  for (let u = -48.5; u <= 49; u += 0.5) { const x = axis ? u : v, z = axis ? v : u, ok = u <= 48.5 && inBoard(x, z, 1.6) && roadSD(x, z) > 0.5 && Math.hypot(x, z) > 17.6;
+    if (ok && a === null) a = u; if (!ok && a !== null) { if (u - 0.5 - a > 5) ALLEY.push({ axis, v, a, b: u - 0.5 }); a = null; } } }
+const onAlley = (al, t, o) => (al.axis ? [t, al.v + o] : [al.v + o, t]);
+for (const al of ALLEY) for (const sd of [-1, 1]) for (let t = al.a + 1.0 + (sd > 0 ? 1.2 : 0); t <= al.b - 0.8; t += 2.4) { const [x, z] = onAlley(al, t, sd * 0.82); trees.push({ x, z, r: 0.3 + hash1(x * 3.1 + z) * 0.1, h: 0.62 + hash1(z * 1.7 + x) * 0.2 }); }
+for (let i = 0; i < 24; i++) { const a = (i + 0.5) / 24 * Math.PI * 2; trees.push({ x: Math.cos(a) * 11.95, z: Math.sin(a) * 11.95, r: 0.34, h: 0.74 }); }   // пешеходное кольцо у площади
+for (let t = -23.4; t <= 23.4; t += 1.8) for (const o of [-1, 1]) { const off = o * (BLV_HALF + 0.45), hr = hash1(t * 2.3 + o);
+  trees.push({ x: t, z: 29 + off, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: -29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: 29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }); }
+{ const inB = (x, z, m) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), sn = Math.sin(b.rot); return Math.abs(dx * c - dz * sn) < b.w / 2 + m && Math.abs(dx * sn + dz * c) < b.d / 2 + m; });
+  for (let i = trees.length - 1; i >= 0; i--) { const t = trees[i];   // ни одного дерева на проезжей части, в доме и у телебашни
+    if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.2) trees.splice(i, 1); } }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); tr.hide = Math.hypot(tr.x - I0.x, tr.z - I0.z) < 5.3; });   /* у места удара деревья не лезут тёмными пятнами в облёт */
 const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0x0b1610, emissiveIntensity: 1 });   /* тёмная сторона кроны не чёрная */
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 });
 const crownGeo = (() => {   // одна бугристая масса листвы вместо слепленных шаров
-  let g = new THREE.IcosahedronGeometry(1, 4); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); const p = g.attributes.position, v = new V3();
+  let g = new THREE.IcosahedronGeometry(1, 3); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); const p = g.attributes.position, v = new V3();
   for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize();
     const n = 0.2 * Math.sin(v.x * 4.1 + 1.3) * Math.sin(v.y * 3.7 + 0.4) * Math.sin(v.z * 4.4 + 2.1) + 0.06 * Math.sin(v.x * 7.3 + v.z * 5.9) * Math.sin(v.y * 6.7 + 1.7);
     const r = 1 + n; v.multiplyScalar(r); if (v.y < -0.35) v.y = -0.35 + (v.y + 0.35) * 0.55; p.setXYZ(i, v.x * 0.98, v.y * 0.92 + 0.12, v.z * 0.98); }
@@ -692,22 +744,21 @@ function setTreeMatrices(t) {
 const lamps = [];
 for (const [sx, sz] of ARMS) {
   const ax = new V3(sx * R2, 0, sz * R2), nrm = new V3(-ax.z, 0, ax.x);
-  for (let u = 12.2, k = 0; u < 37.6; u += 1.65, k++) {
+  for (let u = 16.8, k = 0; u < 35.4; u += 1.65, k++) {
     if (Math.abs(u - 24.04) < 1.8) continue;
     const side = k % 2 ? 1 : -1, off = AV_HALF + 0.25, x = ax.x * u + nrm.x * off * side, z = ax.z * u + nrm.z * off * side;
     lamps.push({ x, z, h: 2.1, plaza: false });
   }
 }
-for (let x = -26; x <= 26; x += 2.6) for (const zz of [-29 - 3.12, -29 + 3.12]) lamps.push({ x, z: zz, h: 2.0, plaza: false });
+for (let x = -22.5; x <= 22.5; x += 3.6) for (const zz of [-29 - (NAV_HALF + 0.3), -29 + (NAV_HALF + 0.3)]) lamps.push({ x, z: zz, h: 2.1, plaza: false });   /* между деревьями бульвара */
 for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a + 2.356), Math.cos(a + 2.356))) < 0.35) continue; if (Math.hypot(Math.cos(a) * 9.75 - I0.x, Math.sin(a) * 9.75 - I0.z) < 3.8) continue; lamps.push({ x: Math.cos(a) * 9.75, z: Math.sin(a) * 9.75, h: 2.2, plaza: true }); }
-// фонари вдоль улиц сетки: по краю тротуара, через один на другой стороне — улицы читаются и ночью
-{ const inBld = (x, z) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), s = Math.sin(b.rot); return Math.abs(dx * c - dz * s) < b.w / 2 + 0.3 && Math.abs(dx * s + dz * c) < b.d / 2 + 0.3; });
-  const tryLamp = (x, z) => { const r = Math.hypot(x, z);
-    if (r < 15.2 || !inBoard(x, z, 1.2) || roadSD(x, z) < 0.12 || (avLat(x, z) < 4.6 && r < 42) || CAPS.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < CAP_R + 0.9) || inBld(x, z)) return;
-    lamps.push({ x, z, h: 1.9, plaza: false, grid: true }); };
-  for (const v of STREETS) for (let k = 0, u = -47.5; u <= 47.5; u += 3.3, k++) { const sd = k % 2 ? 1 : -1;
-    tryLamp(v + sd * (RHX(v) + 0.3), u);
-    if (!(v === -29 && Math.abs(u) < 27)) tryLamp(u, v + sd * (RHZ(v) + 0.3)); } }
+// фонари вдоль бульваров, у кольца и на аллеях; ни один не стоит на проезжей части, в доме или в дереве
+{ const inBld = (x, z) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), sn = Math.sin(b.rot); return Math.abs(dx * c - dz * sn) < b.w / 2 + 0.3 && Math.abs(dx * sn + dz * c) < b.d / 2 + 0.3; });
+  const add = (x, z, h) => { if (!inBoard(x, z, 1.2) || roadSD(x, z) < 0.12 || inBld(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 0.5)) return; lamps.push({ x, z, h, plaza: false }); };
+  for (let t = -22.5; t <= 22.5; t += 3.6) for (const o of [-1, 1]) { const off = o * (BLV_HALF + 0.3); add(t, 29 + off, 2.0); add(-29 + off, t, 2.0); add(29 + off, t, 2.0); }
+  for (let i = 0; i < 16; i++) { const a = (i + 0.5) / 16 * Math.PI * 2; if (Math.abs(Math.sin(2 * a)) > 0.93) continue; add(Math.cos(a) * 16.05, Math.sin(a) * 16.05, 2.1); }   // внешний край кольца
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + Math.PI / 12; add(Math.cos(a) * 12.08, Math.sin(a) * 12.08, 1.7); }   // пешеходное кольцо у площади
+  for (const al of ALLEY) for (let t = al.a + 0.6, k = 0; t <= al.b - 0.6; t += 3.0, k++) { const [x, z] = onAlley(al, t, (k % 2 ? 1 : -1) * 1.02); add(x, z, 1.45); } }
 lamps.forEach((l, i) => { l.lit = l.plaza ? T_IGNITE + 0.12 + i * 0.004 : litTime(l.x, l.z, 14, 8); l.cold = hash1(i * 9.1) < 0.6; l.sinkT = sinkT(l.x, l.z, i + 500); });
 log('lamps', lamps.length);
 const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x222833, roughness: 0.4, metalness: 1 });
@@ -968,9 +1019,26 @@ for (let i = 0; i < 10; i++) { const a = ENT + Math.PI / 10 + i / 10 * Math.PI *
 
 
 // ---------------------------------------------------------------- телебашня и памятники
-let minaretLanternMat = null;   // фонарь минарета загорается, когда искра обходит его
+let minaretLanternMat = null;
+// круглый постамент на развязке: две ступени камня, клумба с живой изгородью, подсветка памятника снизу
+const PLINTH_H = 0.22;
+function capPlinth(x, z, name, seed) {
+  const g = new THREE.Group();
+  const st1 = new THREE.Mesh(new THREE.CylinderGeometry(CAP_ISL - 0.03, CAP_ISL, 0.12, 96), stoneMat); st1.position.y = 0.06; g.add(st1);
+  const st2 = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.09, 0.1, 96), plasterMat); st2.position.y = 0.17; g.add(st2);
+  const hedge = new THREE.Mesh(new THREE.TorusGeometry(1.47, 0.075, 10, 96), new THREE.MeshStandardMaterial({ color: 0x1f3a1c, roughness: 0.9 })); hedge.rotation.x = Math.PI / 2; hedge.position.y = 0.16; g.add(hedge);
+  const FL = 150, fl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.045, 0), new THREE.MeshStandardMaterial({ roughness: 0.75, emissive: 0xffffff, emissiveIntensity: 0.08 }), FL);
+  const PAL = [[0.85, 0.12, 0.18], [0.95, 0.45, 0.6], [0.98, 0.82, 0.25], [0.95, 0.95, 0.92], [0.6, 0.25, 0.75], [0.98, 0.55, 0.15]], m = new THREE.Matrix4(), c = new THREE.Color();
+  for (let i = 0; i < FL; i++) { const a = (i + hash1(i * 1.7 + seed) * 0.6) / FL * Math.PI * 2, rr = 1.14 + hash1(i * 3.3 + seed) * 0.25;
+    m.makeTranslation(Math.cos(a) * rr, 0.135 + hash1(i * 5.1) * 0.03, Math.sin(a) * rr); fl.setMatrixAt(i, m); const q = PAL[Math.floor(hash1(i * 7.9 + seed) * PAL.length)]; fl.setColorAt(i, c.setRGB(q[0], q[1], q[2])); }
+  g.add(fl);
+  const upl = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.045, 0.04, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.4, 1.4) }), 8);
+  for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; m.makeTranslation(Math.cos(a) * 0.98, PLINTH_H + 0.02, Math.sin(a) * 0.98); upl.setMatrixAt(i, m); }
+  g.add(upl);
+  addLandmark(g, x, z, name);
+}   // фонарь минарета загорается, когда искра обходит его
 const landmarks = new THREE.Group(); scene.add(landmarks);
-function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.vz = name; obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); landmarks.add(obj); props.push({ obj, base: 0, h: 50, sinkT: sinkT(x, z, props.length) }); }
+function addLandmark(obj, x, z, name, base = 0) { obj.position.set(x, base, z); obj.userData.vz = name; obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); landmarks.add(obj); props.push({ obj, base, h: 50, sinkT: sinkT(x, z, props.length) }); }
 {
   const tv = new THREE.Group();
   const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.4, metalness: 1 });
@@ -980,6 +1048,7 @@ function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.
   const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 12, 8), steel); ant.position.y = 42; tv.add(ant);
   const red = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.4, 0.2) })); red.position.y = 48.1; tv.add(red); tv.userData.blink = red;
   addLandmark(tv, TVP[0], TVP[1], 'Телебашня');
+  capPlinth(-29, -29, 'Постамент часовой башни', 3); capPlinth(29, -29, 'Постамент обелиска', 7);
   // часовая башня, как ташкентские Куранты: квадратный ствол с пилястрами, часы на всех четырёх гранях, шатёр и шпиль
   const ct = new THREE.Group();
   const towerMat = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: 0.8 });
@@ -1003,14 +1072,14 @@ function addLandmark(obj, x, z, name) { obj.position.set(x, 0, z); obj.userData.
     for (let h = 0; h < 12; h++) { const a = h / 12 * Math.PI * 2; const tick = new THREE.Mesh(new THREE.BoxGeometry(h % 3 ? 0.018 : 0.03, h % 3 ? 0.05 : 0.08, 0.01), handMat); tick.position.set(Math.sin(a) * 0.25, Math.cos(a) * 0.25, 0.43); tick.rotation.z = -a; face.add(tick); }
     for (const [len, ang, wdt] of [[0.17, 0.52, 0.03], [0.24, -1.05, 0.02]]) { const hand = new THREE.Mesh(new THREE.BoxGeometry(wdt, len, 0.012), handMat); hand.geometry.translate(0, len / 2 - 0.02, 0); hand.position.set(0, 0, 0.438); hand.rotation.z = ang; face.add(hand); }
   }
-  addLandmark(ct, -29, -29, 'Часовая башня');
+  addLandmark(ct, -29, -29, 'Часовая башня', PLINTH_H);
   const obel = new THREE.Group();
   const ped = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.62, 0.9, 2, 0.03), stoneMat); ped.position.y = 0.31; obel.add(ped);   /* пьедестал по ширине вписан в круг искры */
   const corn = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.08, 0.95, 2, 0.02), plasterMat); corn.position.y = 0.66; obel.add(corn);
   const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.36, 8.3, 4), plasterMat); ob.position.y = 0.7 + 4.15; ob.rotation.y = Math.PI / 4; obel.add(ob);
   const band = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.345, 0.22, 4, 1, true), new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.3, metalness: 1 })); band.position.y = 2.2; band.rotation.y = Math.PI / 4; obel.add(band);
   const tip = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 4), new THREE.MeshStandardMaterial({ color: 0xffc35a, roughness: 0.25, metalness: 1 })); tip.position.y = 9.25; tip.rotation.y = Math.PI / 4; obel.add(tip);
-  addLandmark(obel, 29, -29, 'Обелиск');
+  addLandmark(obel, 29, -29, 'Обелиск', PLINTH_H);
   for (const [x, z] of [[29, 29], [-29, 29]]) { const f = new THREE.Group(); const b = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.7, 0.4, 48), stoneMat); b.position.y = 0.2; f.add(b); addLandmark(f, x, z, 'Фонтан'); }
 }
 
@@ -1022,9 +1091,10 @@ const walkPaths = [];
 { const ring = []; for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2; ring.push(new V3(Math.cos(a) * 11.4, 0, Math.sin(a) * 11.4)); } walkPaths.push({ poly: new Poly(ring, true), n: 110, lat: 0.42 }); }
 for (const [sx, sz] of ARMS) {
   const ax = new V3(sx * R2, 0, sz * R2), nrm = new V3(-ax.z, 0, ax.x);
-  for (const side of [-1, 1]) { const off = AV_HALF + 0.67; const a = ax.clone().multiplyScalar(11.2).addScaledVector(nrm, off * side), b = ax.clone().multiplyScalar(38).addScaledVector(nrm, off * side); walkPaths.push({ poly: new Poly([a, b]), n: 34, lat: 0.15, bounce: true }); }   /* между деревьями у бордюра и фасадами */
+  for (const side of [-1, 1]) { const off = AV_HALF + 0.67; const a = ax.clone().multiplyScalar(16.4).addScaledVector(nrm, off * side), b = ax.clone().multiplyScalar(35.4).addScaledVector(nrm, off * side); walkPaths.push({ poly: new Poly([a, b]), n: 34, lat: 0.15, bounce: true }); }   /* между деревьями у бордюра и фасадами */
 }
-for (const zz of [-29 - 3.42, -29 + 3.42]) walkPaths.push({ poly: new Poly([new V3(-27, 0, zz), new V3(27, 0, zz)]), n: 46, lat: 0.1, bounce: true });
+for (const zz of [-29 - (NAV_HALF + 0.9), -29 + (NAV_HALF + 0.9)]) walkPaths.push({ poly: new Poly([new V3(-23.4, 0, zz), new V3(23.4, 0, zz)]), n: 40, lat: 0.12, bounce: true });
+for (const al of ALLEY) { const [x0, z0] = onAlley(al, al.a + 0.4, 0), [x1, z1] = onAlley(al, al.b - 0.4, 0); walkPaths.push({ poly: new Poly([new V3(x0, 0, z0), new V3(x1, 0, z1)]), n: Math.max(2, Math.round((al.b - al.a) / 5)), lat: 0.5, bounce: true }); }   /* гуляют по аллеям */
 const walkers = [];
 walkPaths.forEach((wp, pi) => { for (let i = 0; i < wp.n; i++) { const h = hash1(pi * 31.7 + i * 1.37); walkers.push({ wp, s0: h * wp.poly.L, v: (0.42 + hash1(i * 7.1 + pi) * 0.32) * (hash1(i * 2.3 + pi * 5) < 0.5 ? -1 : 1), lane: 0.03 + hash1(i * 4.9 + pi) * wp.lat, b: 0.7 + hash1(i * 9.7 + pi * 2) * 0.6 }); } });
 const NF = 520, followers = [];
@@ -1034,7 +1104,7 @@ for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(
 const NP = walkers.length + NF + NS;
 // фигурка как на архитектурном макете: туловище-капсула, голова; нога — бедро и голень, чтобы сгибалось колено
 const personGeo = (() => { const parts = [];
-  const tag = (g, part, lb) => { g = g.toNonIndexed(); const n = g.attributes.position.count;   /* aPart: 0 рубашка, 1 брюки, 2 голова; aLimb: 0 тело, 1/2 бедро, 3/4 голень, 5/6 рука */
+  const tag = (g, part, lb) => { g = g.toNonIndexed(); const n = g.attributes.position.count;   /* aPart: 0 рубашка, 1 брюки, 2 голова; aLimb: 0 тело, 1/2 бедро, 3/4 голень, 5/6 плечо, 7/8 предплечье */
     g.setAttribute('aPart', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('aLimb', new THREE.Float32BufferAttribute(new Float32Array(n).fill(lb), 1)); parts.push(g); };
   const limb = (r, len, x, y, part, lb, rz = 0) => { const g = new THREE.CapsuleGeometry(r, len, 2, 8); g.translate(0, -len / 2 - r, 0); g.rotateZ(rz); g.translate(x, y, 0); tag(g, part, lb); };
   const torso = new THREE.CapsuleGeometry(0.068, 0.2, 3, 10); torso.scale(1.15, 1, 0.8); torso.translate(0, 0.47, 0); tag(torso, 0, 0);
@@ -1042,27 +1112,42 @@ const personGeo = (() => { const parts = [];
   for (const sd of [-1, 1]) {
     limb(0.031, 0.1, sd * 0.045, 0.335, 1, sd < 0 ? 1 : 2);          // бедро: таз 0,335 → колено 0,173
     limb(0.027, 0.11, sd * 0.045, 0.185, 1, sd < 0 ? 3 : 4);         // голень: колено → стопа 0,021
-    limb(0.022, 0.19, sd * 0.098, 0.57, 0, sd < 0 ? 5 : 6, sd * 0.08);   // рука
+    limb(0.022, 0.085, sd * 0.098, 0.57, 0, sd < 0 ? 5 : 6);         // плечо: 0,57 → локоть 0,441
+    limb(0.019, 0.085, sd * 0.098, 0.452, 0, sd < 0 ? 7 : 8);        // предплечье с кистью: локоть → 0,329
   }
   const g = mergeGeometries(parts); g.computeVertexNormals(); return g; })();
 const personGeoStatic = personGeo.clone();   // клиенты в дверях стоят: без атрибута шага
-const walkAttr = new THREE.InstancedBufferAttribute(new Float32Array(NP * 3), 3); personGeo.setAttribute('aWalk', walkAttr);
+const walkAttr = new THREE.InstancedBufferAttribute(new Float32Array(NP * 4), 4);   // фаза, размах, бег, «спокоен» (1 − ликование)
+personGeo.setAttribute('aWalk', walkAttr);
 const personMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, emissive: 0xffffff, emissiveIntensity: 0.14 });
-personMat.onBeforeCompile = sh => {   /* шаг: бедро, колено, руки; рубашка цвета экземпляра, тёмные брюки и обувь, лицо и волосы */
+personMat.onBeforeCompile = sh => {   /* шаг: бедро, колено, плечо, локоть, разворот плеч; ликование; рубашка цвета экземпляра, брюки, обувь, лицо, кисти */
+  sh.uniforms.uTimeP = U.uTime;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-attribute float aPart; attribute float aLimb; attribute vec3 aWalk; varying float vPart; varying float vHy;
-vec3 rotXp(vec3 p, vec3 o, float a) { p -= o; float c = cos(a), s = sin(a); return o + vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
-vec3 gait(vec3 p, float lb, vec3 wk, bool isN) {   // wk: фаза, размах (0 — стоит), бег 0..1; вперёд — к +z
-  if (lb < .5 || wk.y < 1e-4) return p;
-  bool sa = mod(lb, 2.) > .5; float sx = sa ? -1. : 1.; float ph = wk.x + (sa ? 0. : 3.14159265);
-  vec3 o0 = isN ? vec3(0.) : vec3(.045 * sx, .335, 0.), o1 = isN ? vec3(0.) : vec3(.045 * sx, .179, 0.), o2 = isN ? vec3(0.) : vec3(.098 * sx, .57, 0.);
-  if (lb < 4.5) { float hip = wk.y * mix(.45, .66, wk.z) * sin(ph), knee = wk.y * mix(.4, 1.1, wk.z) * max(0., cos(ph));
-    if (lb > 2.5) p = rotXp(p, o1, knee);            // голень назад в фазе переноса ноги
-    return rotXp(p, o0, -hip); }
-  return rotXp(p, o2, -wk.y * mix(.32, .6, wk.z) * sin(ph + 3.14159265));    // рука против ноги своей стороны; без локтя размах скромный
-}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = gait(objectNormal, aLimb, aWalk, true);')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vHy = position.y; transformed = gait(transformed, aLimb, aWalk, false);');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPart; varying float vHy;')
+attribute float aPart; attribute float aLimb; attribute vec4 aWalk; uniform float uTimeP; varying float vPart; varying float vHy; varying float vLimb;
+vec3 rotX(vec3 p, vec3 o, float a) { p -= o; float c = cos(a), s = sin(a); return o + vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
+vec3 rotZ(vec3 p, vec3 o, float a) { p -= o; float c = cos(a), s = sin(a); return o + vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z); }
+vec3 rotY(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
+// aWalk: фаза шага, размах (0 — стоит), бег 0..1, «спокоен» (у фигурок без атрибута — 1, ликование = 1 − w); вперёд — к +z
+vec3 gait(vec3 p, float lb, vec4 wk, float isN) {
+  float amp = wk.y, run = wk.z, ch = 1. - wk.w;
+  if (amp < 1e-4 && ch < 1e-4) return p;
+  bool sa = mod(lb, 2.) > .5; float sx = sa ? -1. : 1.; float ph = wk.x + (sa ? 0. : 3.14159265); vec3 o = vec3(0.);
+  if (lb > .5 && lb < 4.5) {   // нога: бедро и колено (в фазе переноса), при ликовании чуть пружинят
+    float hip = amp * mix(.45, .66, run) * sin(ph), knee = amp * mix(.4, 1.1, run) * max(0., cos(ph)) + ch * .1;
+    if (lb > 2.5) p = rotX(p, isN > .5 ? o : vec3(.045 * sx, .179, 0.), knee);
+    p = rotX(p, isN > .5 ? o : vec3(.045 * sx, .335, 0.), -hip);
+  } else if (lb > 4.5) {   // рука: локоть, мах из плеча против ноги своей стороны, при ликовании — вверх «V» и машут
+    float sw = amp * mix(.32, .52, run) * sin(ph + 3.14159265) * (1. - ch);
+    float elb = (mix(.22, 1.4, run) + .22 * amp * max(0., sin(ph + 3.14159265))) * (1. - ch) + ch * (.3 + .3 * sin(uTimeP * 9. + wk.x));
+    if (lb > 6.5) p = rotX(p, isN > .5 ? o : vec3(.098 * sx, .446, 0.), -elb);
+    p = rotX(p, isN > .5 ? o : vec3(.098 * sx, .57, 0.), -sw);
+    p = rotZ(p, isN > .5 ? o : vec3(.098 * sx, .57, 0.), sx * (.08 + ch * (2.4 + .1 * sin(uTimeP * 7. + wk.x * 1.7))));
+  }
+  if (lb < .5 || lb > 4.5) p = rotY(p, -.12 * amp * sin(ph) * (1. - ch));   // плечи разворачиваются против таза
+  return p;
+}`).replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = gait(objectNormal, aLimb, aWalk, 1.);')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart; vHy = position.y; vLimb = aLimb; transformed = gait(transformed, aLimb, aWalk, 0.);');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPart; varying float vHy; varying float vLimb;')
     .replace('#include <color_fragment>', `#include <color_fragment>
 #ifdef USE_COLOR
   vec3 shirt = vColor;   /* во фрагментном шейдере цвет экземпляра приходит под USE_COLOR */
@@ -1075,6 +1160,7 @@ vec3 gait(vec3 p, float lb, vec3 wk, bool isN) {   // wk: фаза, размах
   vec3 skin = mix(vec3(.5, .33, .24), vec3(.74, .55, .42), fract(hv * 3.7));
   vec3 headC = mix(skin, vec3(.035, .03, .028), smoothstep(.703, .716, vHy));
   vec3 partCol = vPart > 1.5 ? headC : vPart > .5 ? trousers : shirt;
+  if (vLimb > 6.5 && vHy < .352) partCol = skin;   // кисти
   diffuseColor.rgb = partCol;`)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= partCol;'); };
 const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
@@ -1111,7 +1197,7 @@ const _wa = new V3(), _wb = new V3();
 function setPeople(t, w) {
   let k = 0;
   const fadeEnd = 1 - sstep(53.4, 54.4, t), cr = S.crowd;
-  const hide = () => { people.setMatrixAt(k, ZERO); walkAttr.setXYZ(k, 0, 0, 0); k++; };
+  const hide = () => { people.setMatrixAt(k, ZERO); walkAttr.setXYZW(k, 0, 0, 0, 1); k++; };
   for (const wk of walkers) {
     const su = wk.s0 + wk.v * w;
     walkerAt(wk, su, _p);
@@ -1123,7 +1209,7 @@ function setPeople(t, w) {
     const a = fadeEnd * cr; if (a <= 0.001) { hide(); continue; }
     if (SPK.vis > 0.3) { const tx = SPK.pos.x - _p.x, tz = SPK.pos.z - _p.z, td = Math.hypot(tx, tz) + 1e-4, kk = 0.55 * sat((5.0 - td) / 2.5); if (kk > 0) { _v.x = lerp(_v.x, tx / td, kk); _v.z = lerp(_v.z, tz / td, kk); _v.normalize(); } }   /* прохожие оборачиваются на искру */
     const scB = 0.86 + 0.2 * hash1(wk.s0 * 5.3), ph = 2 * Math.PI * (Math.abs(wk.v) * w + wk.s0) / (0.62 * scB);
-    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a), ph, 0, 1)); walkAttr.setXYZ(k, ph, 1, 0);
+    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a), ph, 0, 1)); walkAttr.setXYZW(k, ph, 1, 0, 1);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(wk.s0 * 3.7) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
     people.setColorAt(k, _c); k++;
   }
@@ -1131,18 +1217,22 @@ function setPeople(t, w) {
     const a = sstep(f.J, f.J + 0.8, t) * cr * (t > 10.4 ? 1 : 0);
     const tt = t - f.d, sRaw = tt < 10 ? 0 : sparkS(tt);
     const sStop = SP.S.spiralEnd - 0.6 - f.d * 0.95;   // погоня встаёт у павильона: кто отстал — дальше по кругу, в дверь не идут
-    const s = Math.min(sRaw, sStop), stopped = sRaw >= sStop;
+    const knee = sStop - 1.5, soft = q => (q < knee ? q : sStop - 1.5 * Math.exp(-(q - knee) / 1.5));   // сбавляют шаг и плавно встают
+    const s = soft(sRaw), sf = sat((sRaw - knee) / 3), stopped = sf > 0;
     if (a <= 0.001 || s >= SP.poly.L - 0.3) { hide(); continue; }
     SP.poly.at(s, _p); SP.poly.dir(s, _v);
     const merge = 1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t));
-    const lat = f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob) * (stopped ? 0.3 : 1);
+    const lat = f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob) * (1 - 0.7 * sf);
     _p.x += -_v.z * lat; _p.z += _v.x * lat;
     { const ex = _p.x - SPK.pos.x, ez = _p.z - SPK.pos.z, ed = Math.hypot(ex, ez) + 1e-4; if (ed < 1.3) { _p.x = SPK.pos.x + ex / ed * 1.3; _p.z = SPK.pos.z + ez / ed * 1.3; } }
     keepOffPav(_p, f.wob); _p.y = groundY(_p.x, _p.z);
-    const spd = stopped ? 0 : Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10);
-    if (stopped) { const tx = E.x * 6.2 - _p.x, tz = E.z * 6.2 - _p.z, tl = Math.hypot(tx, tz) || 1, kk = sat((sRaw - sStop) / 1.5); _v.x = lerp(_v.x, tx / tl, kk); _v.z = lerp(_v.z, tz / tl, kk); _v.normalize(); }   // остановившись, смотрят на дверь
-    const scB = 0.86 + 0.2 * hash1(f.wob * 2.9), amp = sat(spd / 0.6), run = Math.min(1, spd / 4), ph = 2 * Math.PI * s / (1.05 * scB) + f.wob;
-    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fadeEnd), ph, run, amp)); walkAttr.setXYZ(k, ph, amp, run);
+    const spd = Math.max(0, (soft(sparkS(tt + 0.05)) - soft(sparkS(tt - 0.05))) * 10);
+    if (stopped) { const tx = E.x * 6.2 - _p.x, tz = E.z * 6.2 - _p.z, tl = Math.hypot(tx, tz) || 1, kk = sf; _v.x = lerp(_v.x, tx / tl, kk); _v.z = lerp(_v.z, tz / tl, kk); _v.normalize(); }   // остановившись, смотрят на дверь
+    const scB = 0.86 + 0.2 * hash1(f.wob * 2.9), run = Math.min(1, spd / 4);
+    const cheer = hash1(f.wob * 3.3) < 0.72 ? sstep(T_IGNITE + 0.1 + hash1(f.wob) * 0.35, T_IGNITE + 0.55 + hash1(f.wob) * 0.35, t) * sf : 0;   // после вспышки ликуют
+    const amp = Math.max(sat(spd / 0.6), 0.14 * sf * (1 - cheer)), ph = 2 * Math.PI * s / (1.05 * scB) + f.wob + sf * t * 3.2;   // остановившись, переминаются
+    _p.y += 0.03 * cheer * Math.abs(Math.sin(t * 6.5 + f.wob * 4));   // подпрыгивают
+    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fadeEnd), ph, run, amp)); walkAttr.setXYZW(k, ph, amp, run, 1 - cheer);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(f.wob * 7.1) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
     people.setColorAt(k, _c); k++;
   }
@@ -1151,11 +1241,11 @@ function setPeople(t, w) {
     if (a <= 0.001) { hide(); continue; }
     const [sx, sz] = ARMS[st.arm]; const L = 29.5, dist = st.s0 + st.v * Math.max(0, t - T_IGNITE);
     const u = 39.5 - ((dist % L) + L) % L;   // от края к центру
-    const fade = sstep(10.2, 13, u) * sstep(39.5, 36.5, u);
+    const fade = sstep(12.2, 14.6, u) * sstep(39.5, 36.5, u);
     _p.set(sx * R2 * u, 0, sz * R2 * u); _p.x += -sz * R2 * st.lat; _p.z += sx * R2 * st.lat; _p.y = groundY(_p.x, _p.z);
     _v.set(-sx * R2, 0, -sz * R2);
     const scB = 0.86 + 0.2 * hash1(st.lat * 9.1), ph = 2 * Math.PI * dist / (0.85 * scB);
-    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fade), ph, 0.45, 1)); walkAttr.setXYZ(k, ph, 1, 0.45);
+    people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fade), ph, 0.45, 1)); walkAttr.setXYZW(k, ph, 1, 0.45, 1);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(st.lat * 3.3 + st.s0) * PEOPLE_PAL.length)]; people.setColorAt(k, _c.setRGB(c3[0], c3[1], c3[2])); } k++;
   }
   people.instanceMatrix.needsUpdate = true; walkAttr.needsUpdate = true; if (people.instanceColor) people.instanceColor.needsUpdate = true;
@@ -1778,7 +1868,7 @@ function collide(t) {
   for (const b of bld) if (!b.drop && b.sinkT > t && insideBox(p, b, 0.35)) { hits.push('bld'); break; }
   if (Math.hypot(p.x, p.z) < 7.2 && p.y < 11) hits.push('pav');
   if (Math.hypot(p.x - TVP[0], p.z - TVP[1]) < 3.2 && p.y < 50) hits.push('tv');
-  for (const [x, z] of [[-29, -29], [29, -29]]) if (Math.hypot(p.x - x, p.z - z) < 1.3 && p.y < 11) hits.push('monument');
+  for (const [x, z] of [[-29, -29], [29, -29]]) if (Math.hypot(p.x - x, p.z - z) < CAP_ISL + 0.3 && p.y < 11) hits.push('monument');
   for (const tr of trees) if (!tr.hide && Math.hypot(p.x - tr.x, p.z - tr.z) < tr.r + 0.35 && p.y < tr.h + tr.r * 2 + 0.4) { hits.push('tree'); break; }
   let occl = 0; const look = c.look; for (const b of bld) if (!b.drop && b.sinkT > t && segHitsBox(p, look, b)) { occl = 1; break; }
   if (occl) hits.push('blocked');
@@ -1812,7 +1902,7 @@ async function init() {
   window.vizaviScene = {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
-    audio: window.__AUDIO || [], saveQuality: 32,
+    audio: window.__AUDIO || [], saveQuality: window.__SAVEQ || 32,
     debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees,
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value,

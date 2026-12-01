@@ -11,6 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILL = '/root/.claude/plugins/synced/b90015ea-3218-40d1-8c26-624a64937e3e_a8272add-f8c3-4c02-b238-0818b1709b7b/vizavi-motion-3d/skills/vizavi-motion-3d'
 ver = sys.argv[1] if len(sys.argv) > 1 else 'v1'
 fps = int(sys.argv[sys.argv.index('--fps') + 1]) if '--fps' in sys.argv else 30   # python3 tools/build.py v19 --fps 60
+scale = float(sys.argv[sys.argv.index('--scale') + 1]) if '--scale' in sys.argv else 1   # --scale 2: сохранение 4K (2160×3840)
+saveq = int(sys.argv[sys.argv.index('--saveq') + 1]) if '--saveq' in sys.argv else 32   # подкадров на кадр при сохранении
 
 FONTS = {
     'Inter Display': 'fonts/InterDisplay-ExtraBold.otf',
@@ -30,6 +32,10 @@ audio = [{'name': n, 'src': 'data:audio/mp4;base64,' + b64(p)} for n, p in AUDIO
 scene = open(os.path.join(ROOT, 'src/scene.js'), encoding='utf-8').read()
 editor = open(os.path.join(SKILL, 'assets/vizavi-editor.js'), encoding='utf-8').read()
 assert '</script' not in scene and '</script' not in editor
+# 4K при 60 к/с — уровень H.264 5.2; поток ~16 Мбит/с на каждые 1080p пикселей (4K ≈ 64 Мбит/с, а не 240)
+_codecs = "for (const [codec, mbit] of [['avc1.640033', 60], ['avc1.64002A', 45], ['avc1.640028', 16]]) {"
+assert editor.count(_codecs) == 1
+editor = editor.replace(_codecs, "for (const [codec, mbit] of (px > 1.5 ? [['avc1.640034', 16], ['avc1.640033', 16], ['avc1.64002A', 16]] : [['avc1.640033', 60], ['avc1.64002A', 45], ['avc1.640028', 16]])) {")
 
 def page(importmap):
     return f'''<!doctype html>
@@ -44,7 +50,7 @@ def page(importmap):
 <script type="importmap">{json.dumps({"imports": importmap})}</script>
 </head>
 <body>
-<script>window.__FPS = {fps};
+<script>window.__FPS = {fps}; window.__SCALE = {scale}; window.__SAVEQ = {saveq};
 window.__FONTS = {json.dumps(fonts)};
 window.__AUDIO = {json.dumps(audio, ensure_ascii=False)};</script>
 <script type="module">
