@@ -12,9 +12,9 @@ const Q = new URLSearchParams(location.search);
 const FPS = [30, 60].includes(+Q.get('fps')) ? +Q.get('fps') : ([30, 60].includes(window.__FPS) ? window.__FPS : 30);
 // SLOWK: показ медленнее сцены в 1,2 раза — время сцены кадра = номер / (FPS · SLOWK); ролик 72 с, звук растянут так же
 const SLOWK = 1.2, DUR = 60, VDUR = DUR * SLOWK, FRAMES = Math.round(VDUR * FPS), W = 1080, H = 1920;
-const SCALE = parseFloat(Q.get('scale') || '1');
+const SCALE = parseFloat(Q.get('scale') || window.__SCALE || '1');   // страница просмотра задаёт window.__SCALE и __SUB: адресных параметров у неё нет
 const RW = Math.round(W * SCALE), RH = Math.round(H * SCALE);
-let QUALITY = parseInt(Q.get('sub') || '24');
+let QUALITY = parseInt(Q.get('sub') || window.__SUB || '24');
 const log = (...a) => console.log('[scene]', ...a);
 const V3 = THREE.Vector3;
 

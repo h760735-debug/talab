@@ -17,3 +17,5 @@ panel_test.html
 # видео со вшитой музыкой Epidemic Sound — не публикуем
 *.mp4
 __pycache__/
+# страница просмотра со вшитым звуком Epidemic Sound — не публикуем в репозитории
+watch*.html

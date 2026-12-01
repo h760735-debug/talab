@@ -65,3 +65,83 @@ with open(out, 'w', encoding='utf-8') as f:
 with open(os.path.join(ROOT, 'panel_test.html'), 'w', encoding='utf-8') as f:
     f.write(page(local))
 print(out, round(os.path.getsize(out) / 1024), 'KB; audio tracks:', len(audio))
+
+# ---------------------------------------------------------------- страница просмотра по ссылке claude.ai
+# python3 tools/build.py v20 --fps 60 --watch  ->  watch.html (Three.js с CDN, для публикации), watch_test.html (проверка здесь)
+# Без панели правок: кадр 9:16, кнопка «Смотреть», перемотка, один сведённый звук. Кадр рисуется по времени звука
+# (на медленном устройстве лишние кадры пропускаются, звук не расходится с картинкой). Скачать видео отсюда нельзя.
+if '--watch' in sys.argv:
+    wav, m4a = os.path.join(ROOT, 'zvuk', 'mix.wav'), os.path.join(ROOT, 'zvuk', 'panel', 'mix.m4a')
+    if not os.path.exists(m4a) or os.path.getmtime(m4a) < os.path.getmtime(wav):
+        import subprocess
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', wav, '-c:a', 'aac', '-b:a', '160k', m4a], check=True)
+    mixsrc = 'data:audio/mp4;base64,' + b64(m4a)
+    play_svg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>'
+    def watch(importmap):
+        return f'''<title>talab «Город спроса»</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Тёмный зал: кадр 9:16 по центру экрана, под ним одна строка управления; одна тёмная гамма для обеих тем. */
+:root {{ --bg: #05070e; --stage: #000; --panel: #0e1324; --fg: #e9edf6; --muted: #98a2bb; --accent: #f3a42c; --line: #232c4a;
+  --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --w: min(100%, calc((100dvh - 150px) * 9 / 16)); color-scheme: dark; }}
+html, body {{ height: 100%; }}
+body {{ background: var(--bg); color: var(--fg); font: 14px/1.45 var(--text); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 12px; }}
+body > canvas {{ display: none; }}
+.stage {{ position: relative; width: var(--w); max-width: 100%; aspect-ratio: 9 / 16; background: var(--stage); border-radius: 12px; overflow: hidden; }}
+.stage canvas {{ position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }}
+.veil {{ position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: color-mix(in srgb, var(--bg) 45%, transparent); color: var(--fg); font: 600 15px var(--text); cursor: pointer; }}
+.big {{ width: 76px; height: 76px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }}
+.big svg {{ width: 30px; height: 30px; fill: var(--bg); margin-left: 4px; }}
+.bar, .note {{ width: var(--w); max-width: 100%; }}
+.bar {{ display: flex; align-items: center; gap: 10px; }}
+.bar button {{ flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; display: grid; place-items: center; }}
+.bar svg {{ width: 16px; height: 16px; fill: currentColor; }}
+.bar input {{ flex: 1; min-width: 0; accent-color: var(--accent); }}
+.bar time {{ flex: none; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }}
+.veil:focus-visible, .bar button:focus-visible, .bar input:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+.note {{ margin: 0; color: var(--muted); font-size: 12.5px; }}
+</style>
+<div class="stage" id="stage"><button class="veil" id="veil" type="button" aria-label="Смотреть ролик" disabled><span id="veilText">Загружаю сцену…</span></button></div>
+<div class="bar"><button id="play" type="button" aria-label="Смотреть" disabled>{play_svg}</button><input id="seek" type="range" min="0" max="4319" value="0" aria-label="Перемотка" disabled><time id="clock">0:00 / 1:12</time></div>
+<p class="note">Ролик рисуется прямо в браузере, поэтому на слабом телефоне может идти рывками. Готовый файл MP4 приходит в чат.</p>
+<script type="importmap">{json.dumps({"imports": importmap})}</script>
+<script>window.__FPS = {fps}; window.__SCALE = 0.5; window.__SUB = 1;
+window.__FONTS = {json.dumps(fonts)};
+window.__AUDIO = [{json.dumps({"name": "Звук", "src": mixsrc})}];</script>
+<script type="module">
+{scene}
+</script>
+<script>
+(() => {{
+  const $ = id => document.getElementById(id), stage = $('stage'), veil = $('veil'), veilText = $('veilText'), play = $('play'), seek = $('seek'), clock = $('clock');
+  const PLAY = '{play_svg}', PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4.5v16H6zm7.5 0H18v16h-4.5z"/></svg>';
+  let v = null, audio = null, playing = false, last = -1, t0 = 0;
+  const fmt = s => {{ s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }};
+  const dur = () => v.frames / v.fps;
+  const now = () => (audio && !audio.paused && !audio.error) ? audio.currentTime : (performance.now() - t0) / 1000;
+  function show(n) {{ n = Math.max(0, Math.min(v.frames - 1, n | 0)); if (n !== last) {{ v.renderFrame(n); last = n; }} seek.value = n; clock.textContent = fmt(n / v.fps) + ' / ' + fmt(dur()); }}
+  function tick() {{ if (!playing) return; const t = now(); if (t >= dur()) {{ pause(); show(v.frames - 1); return; }} show(Math.floor(t * v.fps)); requestAnimationFrame(tick); }}
+  function start() {{ if (!v) return; let s = Number(seek.value) / v.fps; if (s >= dur() - 0.05) s = 0;
+    playing = true; veil.hidden = true; play.innerHTML = PAUSE; play.setAttribute('aria-label', 'Пауза'); t0 = performance.now() - s * 1000;
+    if (audio) {{ try {{ audio.currentTime = s; const p = audio.play(); if (p) p.catch(() => {{}}); }} catch (e) {{}} }}
+    requestAnimationFrame(tick); }}
+  function pause() {{ playing = false; if (audio) audio.pause(); play.innerHTML = PLAY; play.setAttribute('aria-label', 'Смотреть'); }}
+  const wait = setInterval(() => {{
+    if (!window.sceneReady || !window.vizaviScene) return; clearInterval(wait);
+    v = window.vizaviScene; v.setQuality(1); stage.insertBefore(v.canvas, veil); seek.max = v.frames - 1;
+    const src = (v.audio[0] || {{}}).src; if (src) {{ audio = new Audio(src); audio.preload = 'auto'; audio.addEventListener('ended', pause); }}
+    show(Math.round(4 * v.fps));   // обложка: павильон, «Ваш бизнес открыт»
+    veilText.innerHTML = '<span class="big">' + PLAY + '</span>'; veil.disabled = play.disabled = seek.disabled = false;
+  }}, 100);
+  veil.addEventListener('click', start);
+  play.addEventListener('click', () => playing ? pause() : start());
+  seek.addEventListener('input', () => {{ const n = Number(seek.value); if (playing) {{ t0 = performance.now() - n / v.fps * 1000; if (audio) audio.currentTime = n / v.fps; }} show(n); }});
+  document.addEventListener('keydown', e => {{ if (e.code === 'Space' && v && e.target === document.body) {{ e.preventDefault(); playing ? pause() : start(); }} }});
+}})();
+</script>
+'''
+    for name, imap in [('watch.html', cdn), ('watch_test.html', local)]:
+        with open(os.path.join(ROOT, name), 'w', encoding='utf-8') as f:
+            f.write(watch(imap))
+    print(os.path.join(ROOT, 'watch.html'), round(os.path.getsize(os.path.join(ROOT, 'watch.html')) / 1024), 'KB')
