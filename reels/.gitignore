@@ -14,3 +14,5 @@ talab_video_v*.html
 !talab_video_v1.html
 talab_video.html
 panel_test.html
+# видео со вшитой музыкой Epidemic Sound — не публикуем
+*.mp4
