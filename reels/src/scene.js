@@ -192,7 +192,7 @@ key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.
 key.shadow.camera.near = 1; key.shadow.camera.far = 600;
 scene.add(key, key.target);
 const hemi = new THREE.HemisphereLight(0x3550a8, 0x0d0816, 0.32); scene.add(hemi);
-const sparkLight = new THREE.PointLight(0xff9a3a, 0, 70, 2); scene.add(sparkLight);
+const sparkLight = new THREE.PointLight(0xffa64c, 0, 70, 2); scene.add(sparkLight);
 const pavLight = new THREE.PointLight(0xffa24a, 0, 90, 2); pavLight.position.set(0, 2.2, 0); scene.add(pavLight);
 const entryLight = new THREE.PointLight(0xffb060, 0, 30, 2); scene.add(entryLight);
 
@@ -594,7 +594,7 @@ for (const [sx, sz] of ARMS) {
 for (const zz of [-29 - 2.85, -29 + 2.85]) for (let x = -25.5; x <= 25.5; x += 1.8) if (Math.abs(x) > 1.2) trees.push({ x, z: zz, r: 0.34 + hash1(x * 5 + zz) * 0.1, h: 0.7 + hash1(x) * 0.2 });
 for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; if (Math.abs(Math.cos(a - Math.PI * 1.25)) > 0.93) continue; if (Math.hypot(Math.cos(a) * 8.9 - I0.x, Math.sin(a) * 8.9 - I0.z) < 3.0) continue; /* не заслонять удар искры */ trees.push({ x: Math.cos(a) * 8.9, z: Math.sin(a) * 8.9, r: 0.42, h: 0.8 }); }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); tr.hide = Math.hypot(tr.x - I0.x, tr.z - I0.z) < 5.3; });   /* у места удара деревья не лезут тёмными пятнами в облёт */
-const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
+const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0x0b1610, emissiveIntensity: 1 });   /* тёмная сторона кроны не чёрная */
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 });
 const crownGeo = (() => {   // одна бугристая масса листвы вместо слепленных шаров
   let g = new THREE.IcosahedronGeometry(1, 4); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); const p = g.attributes.position, v = new V3();
@@ -1055,7 +1055,7 @@ const sparkCore = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R * 0.96, 64, 40
 const sparkShell = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R, 64, 40), new THREE.MeshPhysicalMaterial({ color: 0xff9a40, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.07, depthWrite: false, envMapIntensity: 1.4 }));
 sparkShell.userData.vzPart = 'стеклянная оболочка';
 function radialTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); stops.forEach(([o, col]) => g.addColorStop(o, col)); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
-const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,220,160,0.7)'], [0.35, 'rgba(255,140,40,0.22)'], [1, 'rgba(255,90,10,0)']]);
+const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,220,160,0.7)'], [0.3, 'rgba(255,170,80,0.17)'], [0.62, 'rgba(255,135,55,0.04)'], [1, 'rgba(255,120,40,0)']]);   /* без тёмно-красного кольца вокруг шара */
 { const c = glowTex.image, x = c.getContext('2d'); x.globalCompositeOperation = 'destination-in'; const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(0.78, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); glowTex.needsUpdate = true; }   // низ ореола гаснет: нет прямого среза об асфальт
 const sparkGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.3, 0.8, 0.36), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
 sparkGlow.scale.setScalar(6);
@@ -1123,6 +1123,21 @@ pathLine.frustumCulled = false; pathLine.renderOrder = 2; pathLine.userData.vz =
 const shockTex = radialTex([[0, 'rgba(255,255,255,0)'], [0.55, 'rgba(255,255,255,0)'], [0.82, 'rgba(255,255,255,0.9)'], [0.9, 'rgba(255,255,255,0.35)'], [1, 'rgba(255,255,255,0)']]);   // мягкая волна пыли и света, а не неоновое кольцо
 const shock = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.8, 0.3), map: shockTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 shock.rotation.x = -Math.PI / 2; shock.position.set(I0.x, 0.34, I0.z); shock.renderOrder = 3; scene.add(shock);
+// след удара: выжженная плитка с трещинами; трещины тлеют и остывают; пыль кольцом
+const scorchTex = (() => { const S2 = 256, c = document.createElement('canvas'); c.width = c.height = S2; const x = c.getContext('2d'); const r = rng(77);
+  const g = x.createRadialGradient(S2 / 2, S2 / 2, 0, S2 / 2, S2 / 2, S2 / 2); g.addColorStop(0, 'rgba(14,9,6,0.98)'); g.addColorStop(0.38, 'rgba(22,14,9,0.94)'); g.addColorStop(0.6, 'rgba(30,20,12,0.6)'); g.addColorStop(0.8, 'rgba(30,20,12,0.18)'); g.addColorStop(1, 'rgba(30,20,12,0)'); x.fillStyle = g; x.fillRect(0, 0, S2, S2);
+  const cr = document.createElement('canvas'); cr.width = cr.height = S2; const y = cr.getContext('2d'); y.lineCap = 'round';
+  for (let i = 0; i < 13; i++) { let a = i / 13 * Math.PI * 2 + r() * 0.4, px = S2 / 2 + Math.cos(a) * 18, py = S2 / 2 + Math.sin(a) * 18, len = 50 + r() * 70, w = 3.2;
+    y.beginPath(); y.moveTo(px, py); for (let d = 0; d < len; d += 9) { a += (r() - 0.5) * 0.7; px += Math.cos(a) * 9; py += Math.sin(a) * 9; y.lineTo(px, py); y.lineWidth = w; w = Math.max(0.8, w * 0.9); }
+    y.strokeStyle = 'rgba(255,255,255,1)'; y.stroke(); }
+  x.globalAlpha = 0.85; x.drawImage(cr, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(8,5,3,1)'; x.fillRect(0, 0, S2, S2);
+  const t1 = new THREE.CanvasTexture(c), t2 = new THREE.CanvasTexture(cr); t1.colorSpace = t2.colorSpace = THREE.SRGBColorSpace; return [t1, t2]; })();
+const scorch = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshStandardMaterial({ map: scorchTex[0], transparent: true, depthWrite: false, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 }));   /* освещаемая обгоревшая плитка: у пересвеченной искрой площади тёмное читается только так */
+scorch.rotation.x = -Math.PI / 2; scorch.position.set(I0.x, 0.335, I0.z); scorch.renderOrder = 2; scorch.visible = false; scene.add(scorch);
+const cracksGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), new THREE.MeshBasicMaterial({ map: scorchTex[1], color: new THREE.Color(2.4, 0.9, 0.22), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, fog: false }));
+cracksGlow.rotation.x = -Math.PI / 2; cracksGlow.position.set(I0.x, 0.337, I0.z); cracksGlow.renderOrder = 3; cracksGlow.visible = false; scene.add(cracksGlow);
+const dustTexI = radialTex([[0, 'rgba(255,255,255,0.55)'], [0.45, 'rgba(255,255,255,0.28)'], [1, 'rgba(255,255,255,0)']]);
+const impactDust = []; for (let i = 0; i < 12; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTexI, color: new THREE.Color(0.62, 0.46, 0.34), transparent: true, depthWrite: false, fog: false })); m.visible = false; scene.add(m); impactDust.push({ m, a: i / 12 * Math.PI * 2 + hash1(i * 3.7) * 0.4, sp: 0.8 + hash1(i * 1.9) * 0.5 }); }
 
 // ---------------------------------------------------------------- искры (частицы)
 const bursts = [];
@@ -1164,7 +1179,7 @@ function setSparks(w) {   // занимают ячейки только живы
       _v.set(p.v.x * drag, p.v.y * drag - gr * dt, p.v.z * drag);
       const spd = _v.length(); _q.setFromUnitVectors(_v2.set(1, 0, 0), _v.normalize());
       const fade = 1 - sstep(p.life * 0.5, p.life, dt);
-      const ps = p.s * slowK; _s.set(ps + Math.min(spd * 0.0016, 0.35) * slowK, ps, ps); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));
+      const ps = p.s * slowK * Math.sqrt(fade); _s.set(ps + Math.min(spd * 0.0016, 0.35) * slowK * Math.sqrt(fade), ps, ps); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));   /* остывая, искорка сжимается, а не чернеет точкой */
       sparks.setColorAt(k, _c.setRGB(b.col[0], b.col[1], b.col[2]).multiplyScalar(fade * (0.75 + 1.3 * Math.exp(-dt * 4))));
       k++;
     }
@@ -1397,8 +1412,8 @@ const rig19k = keyed([
 ]);
 const rig19 = t => { const k = rig19k(t); k.up = UPY.clone().lerp(new V3(0, 0, -1), s5(49.6, 52.6, t)).normalize(); return k; };
 const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 78), look: new V3(0, 0, 78), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
-const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.85, rig5], [9.05, 13.75, rig6], [12.15, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
-  [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 45.0, rig16], [44.1, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
+const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.85, rig5], [9.05, 13.75, rig6], [12.15, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.6, rig10],
+  [22.9, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 45.0, rig16], [44.1, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
 function camAt(t) {
   let a = -1, b = -1;
   for (let i = 0; i < RIGS.length; i++) if (t >= RIGS[i][0] && t <= RIGS[i][1]) { if (a < 0) a = i; else { b = i; break; } }
@@ -1410,7 +1425,7 @@ function camAt(t) {
   return { pos: ca.pos.lerp(cb.pos, w), look: ca.look.lerp(cb.look, w), mm: lerp(ca.mm, cb.mm, w), roll: lerp(ca.roll || 0, cb.roll || 0, w), ap: lerp(ca.ap, cb.ap, w), up: ca.up.lerp(cb.up, w).normalize() };
 }
 function shake(t) {
-  const hits = [[T_IMPACT, 0.35, 0.6], [T_IGNITE, 0.55, 0.9], [14.31, 0.06, 0.35], [18.46, 0.06, 0.35], [21.69, 0.06, 0.35]];
+  const hits = [[T_IMPACT, 0.7, 0.75], [T_IGNITE, 0.55, 0.9], [14.31, 0.06, 0.35], [18.46, 0.06, 0.35], [21.69, 0.06, 0.35]];
   let x = 0, y = 0;
   for (const [th, amp, dur] of hits) { const d = t - th; if (d < 0 || d > dur) continue; const e = amp * Math.exp(-d * 7) * (1 - d / dur); x += vnoise(t * 38, th) * e; y += vnoise(t * 41, th + 3) * e; }
   return [x + fbm(t * 0.45, 7) * 0.05, y + fbm(t * 0.41, 9) * 0.04];
@@ -1517,6 +1532,11 @@ function setTime(t, k = 0, N = 1, jitter = false) {
     sparkLight.position.copy(s.pos).add(new V3(0, 0.4, 0)); sparkLight.intensity = 55 * S.spark * s.vis * (t < 7.05 ? 0 : 1) * (1 + 2 * Math.exp(-Math.max(0, t - T_IMPACT) * 4) * (t > T_IMPACT ? 1 : 0));
   sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = 0.55 * s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
   pathLine.material.uniforms.uS.value = t >= T_SLOW_END ? s.s : -10; pathLine.material.uniforms.uFade.value = 1 - sstep(48.4, 51.5, t);
+  { const dw = w - W_IMPACT, on = t > T_IMPACT && t < 52.6;   // след удара и пыль
+    scorch.visible = on && t < 48.6; scorch.material.opacity = sat(dw / 0.01) * (1 - s5(47.9, 48.5, t));   /* к открытию дверей след удара гаснет в свете площади */
+    cracksGlow.visible = on && dw < 3; cracksGlow.material.opacity = sat(dw / 0.008) * Math.exp(-Math.max(0, dw) * 1.6) * S.impact;
+    for (const d of impactDust) { const e = 1 - Math.exp(-Math.max(0, dw) * 11 * d.sp), r = 0.95 + 2.6 * e; d.m.visible = t > T_IMPACT && dw < 1.6;
+      d.m.position.set(I0.x + Math.cos(d.a) * r, 0.45 + 0.75 * e, I0.z + Math.sin(d.a) * r); d.m.scale.setScalar(0.9 + 2.1 * e); d.m.material.opacity = 0.42 * sat(dw / 0.006) * Math.pow(1 - sat(dw / 1.6), 1.4); } }
   const sw = w - W_IMPACT; shock.visible = t > T_IMPACT && sw < 0.35; shock.scale.setScalar(1 + 95 * Math.max(0, sw)); shock.material.opacity = Math.max(0, 1 - sw / 0.3) * S.impact;
   // павильон
   const ig = t >= T_IGNITE ? 1 : 0, igT = Math.max(0, t - T_IGNITE);
