@@ -7,7 +7,7 @@ await new Promise(r => server.listen(0, r)); const port = server.address().port;
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const errors = []; page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', e => errors.push('pageerror: ' + e.message));
-await page.goto(`http://localhost:${port}/panel_test.html`);
+await page.goto(`http://localhost:${port}/${process.argv[2] || 'panel_test.html'}`);
 await page.waitForFunction(() => window.sceneReady === true, null, { timeout: 120000 });
 await page.waitForTimeout(4000);
 const info = await page.evaluate(() => ({ text: document.body.innerText.slice(0, 4000), save: [...document.querySelectorAll('button')].map(b => b.innerText.trim()).filter(Boolean).slice(0, 40), audio: (window.vizaviScene.audio || []).length, frames: window.vizaviScene.frames, fps: window.vizaviScene.fps, w: window.vizaviScene.width, h: window.vizaviScene.height, saveQ: window.vizaviScene.saveQuality, knobs: window.vizaviScene.sceneKnobs.length }));
