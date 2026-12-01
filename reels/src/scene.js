@@ -1238,7 +1238,7 @@ overlay.add(new THREE.HemisphereLight(0xdfe6ff, 0x30241c, 1.4)); { const dl = ne
 const SHADE_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#c8c8c8'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 class Txt {
   constructor(o) {
-    Object.assign(this, { size: 1, depth: 0.16, line: 1.2, color: 0xffffff, emit: 1.0, sideEmit: 0.25, t0: 0, t1: 999, stagger: 0.045, letterIn: 0.4 }, o);
+    Object.assign(this, { size: 1, depth: 0.16, line: 1.2, color: 0xffffff, emit: 1.0, sideEmit: 0.25, t0: 0, t1: 999, stagger: 0.026, letterIn: 0.3 }, o);   /* надпись собирается за полсекунды: без «обломков» букв в кадре */
     this.st = { text: o.text, font: o.font || 'Inter Display', size: 1 };
     this.group = new THREE.Group(); this.group.userData.vz = o.name; this.inner = new THREE.Group(); this.group.add(this.inner); scene.add(this.group);
     const col = new THREE.Color(this.color);
@@ -1456,7 +1456,7 @@ function neonFn(t) {
   if (t >= T_IGNITE) return (2.6 + 3 * Math.exp(-(t - T_IGNITE) * 3)) * S.neon;
   const h = hash1(Math.floor(t * 14) * 1.37 + 0.5), h2 = hash1(Math.floor(t * 3.1) * 7.7 + 2.0);
   let v = 0.9 + 0.25 * h; if (h2 < 0.32 && h < 0.6) v = 0.06;
-  if (t > 47.55) v *= 0.12;
+  if (t > 47.55) v = hash1(Math.floor(t * 30) * 3.1 + 0.7) < 0.35 ? 0.3 : 1.2;   /* искра у порога: вывеска мигает от перегрузки, а не гаснет без причины */
   return v * S.neon;
 }
 // ---------------------------------------------------------------- ворота-надписи и тексты
@@ -1489,7 +1489,7 @@ function setupTexts() {
     const gate = new THREE.Group(); gate.position.copy(c); gate.rotation.y = Math.atan2(-E.x, -E.z); gate.userData.vz = 'Ворота: ' + w.toLowerCase();
     for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.5, 10), gateMat); post.position.set(sx * (BH - 0.3), 1.75, 0); post.castShadow = true; gate.add(post); }
     const beam = new THREE.Mesh(new RoundedBoxGeometry(BW - 0.3, 0.2, 0.26, 2, 0.04), gateMat); beam.position.y = 3.45; beam.castShadow = true; gate.add(beam);
-    scene.add(gate); props.push({ obj: gate, base: 0, h: 6, sinkT: sinkT(c.x, c.z, 900 + i), riseT: [12.92, 17.54, 20.31][i], dropT: tg + 0.35 });   /* пропустив искру, ворота уходят в асфальт */   // встают на долях музыки за ~1,4 с до проезда искры
+    scene.add(gate); props.push({ obj: gate, base: 0, h: 6, sinkT: sinkT(c.x, c.z, 900 + i), riseT: [12.92, 17.54, 20.31][i], dropT: tg + 0.25 });   /* пропустив искру, ворота уходят в асфальт */   // встают на долях музыки за ~1,4 с до проезда искры
     const riseT = [12.92, 17.54, 20.31][i];
     const tx = new Txt({ name: 'Ворота: ' + w.toLowerCase(), text: w, t0: riseT - 0.05, t1: 26.5, emit: 2.0, stagger: 0.0, letterIn: 0.01, size: 1.0, depth: 0.22,
       place: (tx) => { const sc = 0.56 * Math.min(1, (BW - 0.4) / (tx.width * tx.st.size)); tx.group.scale.setScalar(sc);   /* слово целиком в вертикальном кадре на подлёте */ tx.group.position.set(0, 3.58 + tx.size * 0.36 * sc * tx.st.size, 0); tx.group.rotation.set(0, 0, 0); },
