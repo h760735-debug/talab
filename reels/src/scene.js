@@ -192,7 +192,7 @@ boardMat.onBeforeCompile = sh => {
   withWorldPos(sh);
   Object.assign(sh.uniforms, { uLogo: U.uLogo, uTL: U.uTL, uBR: U.uBR, uSide: U.uSide, uTime: U.uTime });
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-    uniform float uLogo; uniform vec3 uTL, uBR, uSide;
+    uniform float uLogo; uniform vec3 uTL, uBR, uSide; float gTrack = 0., gDust = 0.;
     vec3 brandGrad(vec2 xz){ float t = clamp((xz.x + xz.y)/141.4*0.5 + 0.5, 0., 1.); return mix(mix(uTL, uSide, smoothstep(0., .5, t)), uBR, smoothstep(.5, 1., t)); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
     { vec2 w = vWP.xz; float paint = 0.;
@@ -202,12 +202,21 @@ boardMat.onBeforeCompile = sh => {
         paint += step(abs(lat), .045) * step(.45, fract(u/1.1)) * step(11.8, r) * step(r, 39.);
         paint += step(abs(abs(lat) - 2.42), .028) * step(11.8, r) * step(r, 39.);
         paint += step(abs(lat), 2.3) * step(10.4, r) * step(r, 11.4) * step(.5, fract(lat/.34)); }
+      { float tr = 0., du = 0.;   // следы жизни: колеи от шин и пыль у бордюров
+        for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = abs((w.x - sg*w.y)*.70710678); float u = (w.x + sg*w.y)*.70710678; float r = length(w); float on = step(11.8, r) * step(r, 39.);
+          tr += on * (smoothstep(.17, .0, abs(lat - .62)) + smoothstep(.17, .0, abs(lat - 1.72))) * (.5 + .5*bn(vec2(u*.6, lat*3.)));
+          du += on * smoothstep(1.85, 2.38, lat) * step(lat, 2.4) * bn(vec2(u*1.2, lat*2.)); }
+        float an = abs(w.y + 29.), on2 = step(abs(w.x), 26.);
+        tr += on2 * (smoothstep(.17, .0, abs(an - .62)) + smoothstep(.17, .0, abs(an - 1.72))) * (.5 + .5*bn(vec2(w.x*.6, an*3.)));
+        du += on2 * smoothstep(1.85, 2.38, an) * step(an, 2.42) * bn(vec2(w.x*1.2, an*2.));
+        gTrack = clamp(tr, 0., 1.) * (1. - uLogo); gDust = clamp(du, 0., 1.) * (1. - uLogo);
+        diffuseColor.rgb *= 1. - .48*gTrack; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.32, .33, .36), gDust*.38); }
       paint = clamp(paint, 0., 1.) * (1. - uLogo);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .56, .58), paint*.8); }
     { float streak = bn(vWP.xz*vec2(0.35, 6.)); diffuseColor.rgb *= 0.9 + 0.2*streak;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.), uLogo); }`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07, .05, 1.);`)
+    roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07 - .22*gTrack + .25*gDust, .05, 1.);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     totalEmissiveRadiance += brandGrad(vWP.xz) * uLogo;`);
 };
@@ -597,7 +606,7 @@ const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.03, 0.045, 1,
 const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), lamps.length);
 for (const m of [posts, heads]) { m.frustumCulled = false; scene.add(m); }
 // пятна света фонарей на асфальте и тротуаре (мягкий круг, складывается со светом сцены)
-const POOL_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.35, '#9a9a9a'); g.addColorStop(0.7, '#2a2a2a'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const POOL_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, '#fff'); g.addColorStop(0.2, '#b0b0b0'); g.addColorStop(0.5, '#3a3a3a'); g.addColorStop(0.8, '#0c0c0c'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, map: POOL_TEX, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), lamps.length);
 pools.frustumCulled = false; pools.renderOrder = 1; pools.userData.vz = 'Свет фонарей на асфальте'; scene.add(pools);
 posts.castShadow = true; posts.userData.vz = 'Фонари'; heads.userData.vz = 'Фонари';
@@ -613,8 +622,8 @@ function setLamps(t) {
     if (l.plaza) _c.setRGB(0.05, 0.05, 0.06).lerp(PLAZA_WARM, on);
     else _c.setRGB(l.cold ? 1.6 : 0.05, l.cold ? 2.0 : 0.05, l.cold ? 2.6 : 0.07).lerp(LAMP_WARM, on).multiplyScalar(dip * (1 + fl));
     heads.setColorAt(i, _c);
-    _p.set(l.x, 0.175 - sk, l.z); _s.set(3.0, 1, 3.0); pools.setMatrixAt(i, _m.compose(_p, _q, _s));
-    pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.05 : 0.065) * (sk > 0.3 ? 0 : 1)));
+    _p.set(l.x, 0.175 - sk, l.z); _s.set(3.6, 1, 3.6); pools.setMatrixAt(i, _m.compose(_p, _q, _s));
+    pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.035 : 0.045) * (sk > 0.3 ? 0 : 1)));
   });
   posts.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; heads.instanceColor.needsUpdate = true;
   pools.instanceMatrix.needsUpdate = true; if (pools.instanceColor) pools.instanceColor.needsUpdate = true;
@@ -1033,6 +1042,9 @@ addBurst(W_IMPACT, new V3(I0.x, 0.25, I0.z), 300, [12, 70], 0.55, [0.5, 1.3], 11
 { // рывок искры на 12,0 с: из-под неё назад и вверх летят искры, как пыль из-под колёс
   const st = sparkState(12.02, SparkTmp()); const back = st.dir.clone().multiplyScalar(-1);
   addBurst(warpLookup(12.02), st.pos.clone().addScaledVector(back, 0.55).setY(0.12), 140, [8, 34], 0.6, [0.35, 0.8], 41, [2.6, 1.25, 0.3], back.multiplyScalar(1.0).add(new V3(0, 0.45, 0))); }
+{ // неисправная буква вывески: на щелчках реле с неё сыплются искры (0,32 и 1,62 с)
+  for (const [tt, sd] of [[0.32, 61], [1.62, 62]]) addBurst(tt, SIGN_POS.clone().addScaledVector(PSIDE, 1.3).addScaledVector(E, 0.25).add(new V3(0, -0.35, 0)), 34, [2, 11], 0.35, [0.45, 1.0], sd, [3.0, 1.2, 0.3], null, { grav: 0.12, drag: 3.0, sz: 0.5 });
+}
 { // угольки: искра на ходу роняет крошечные искры — они взлетают и гаснут позади неё
   const tmp = SparkTmp();
   for (let t = 9.95; t < 47.8; t += 0.07) {
@@ -1042,7 +1054,7 @@ addBurst(W_IMPACT, new V3(I0.x, 0.25, I0.z), 300, [12, 70], 0.55, [0.5, 1.3], 11
   }
 }
 const NB_MAX = 900;
-const sparks = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }), NB_MAX);
+const sparks = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 9), new THREE.MeshBasicMaterial({ color: 0xffffff }), NB_MAX);
 sparks.frustumCulled = false; sparks.userData.vz = 'Искры'; scene.add(sparks);
 sparks.setColorAt(0, _c.setRGB(1, 1, 1));
 const BURST_PRE = [];
@@ -1077,8 +1089,8 @@ const dustGeo = new THREE.BufferGeometry();
 { const a = new Float32Array(DUST_N * 3), sd = new Float32Array(DUST_N), r = rng(4242); for (let i = 0; i < DUST_N; i++) { a.set([r() * DUST_B, r() * DUST_B, r() * DUST_B], i * 3); sd[i] = r(); }
   dustGeo.setAttribute('position', new THREE.BufferAttribute(a, 3)); dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1)); }
 const dustMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-  uniforms: { uCam: { value: new V3() }, uT: { value: 0 }, uGain: { value: 1 }, uScale: { value: RH }, uSpark: { value: new V3() }, uSparkDir: { value: new V3(1, 0, 0) }, uSpd: { value: 0 } },
-  vertexShader: `uniform vec3 uCam, uSpark, uSparkDir; uniform float uT, uScale, uSpd; attribute float aSeed; varying float vA;
+  uniforms: { uCam: { value: new V3() }, uT: { value: 0 }, uGain: { value: 1 }, uScale: { value: RH }, uSpark: { value: new V3() }, uSparkDir: { value: new V3(1, 0, 0) }, uSpd: { value: 0 }, uNeonP: { value: new V3() }, uNeonI: { value: 0 } },
+  vertexShader: `uniform vec3 uCam, uSpark, uSparkDir, uNeonP; uniform float uT, uScale, uSpd, uNeonI; attribute float aSeed; varying float vA;
     void main(){ vec3 drift = vec3(sin(uT*.13 + aSeed*40.)*.8 + uT*.12, sin(uT*.09 + aSeed*17.)*.5 + uT*.04, cos(uT*.11 + aSeed*29.)*.8);
       vec3 p = uCam + mod(position + drift - uCam + ${DUST_B / 2}., ${DUST_B}.) - ${DUST_B / 2}.;
       { vec3 rel = p - uSpark; float dd = dot(rel, rel); float f = exp(-dd/2.4) * uSpd;   // пыль расступается волной вокруг катящейся искры
@@ -1087,7 +1099,7 @@ const dustMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       p.y = max(p.y, .15);
       vec4 mv = modelViewMatrix*vec4(p, 1.); gl_Position = projectionMatrix*mv;
       float d = -mv.z; gl_PointSize = clamp(uScale*(.03 + aSeed*.03)/d, 1., 36.);
-      float near = exp(-distance(p, uSpark)*.14);
+      float near = exp(-distance(p, uSpark)*.14) + .8*uNeonI*exp(-distance(p, uNeonP)*.45);   // пылинки в свете неона
       vA = (.16 + .9*near) * smoothstep(.6, 2.5, d) * (1. - smoothstep(9., 12.5, length(p - uCam))); }`,
   fragmentShader: `uniform float uGain; varying float vA; void main(){ vec2 c = gl_PointCoord - .5; float a = smoothstep(.5, .12, length(c)); gl_FragColor = vec4(vec3(1., .84, .6)*a*vA*uGain*.45, 1.); }` });
 const dust = new THREE.Points(dustGeo, dustMat); dust.frustumCulled = false; dust.userData.vz = 'Пыль в воздухе'; scene.add(dust);
@@ -1434,7 +1446,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   const c = DBG.cam ? { pos: new V3(...DBG.cam.pos), look: new V3(...DBG.cam.look), mm: DBG.cam.mm || 40, roll: 0, ap: DBG.cam.ap ?? 0.004, up: UPY.clone() } : camAt(t); const cam = applyCamera(c, t, k, N, jitter);
   camera.updateMatrixWorld(); for (const tx of texts) if (tx.follow && tx.group.visible) tx.placeFollow(t, camera, cam.fd);
   setTrail(t, camera.position);
-  dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
+  dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uNeonP.value.copy(SIGN_POS); dustMat.uniforms.uNeonI.value = Math.min(1.2, neonFn(t) * 0.5) * (t < 47.5 ? 1 : 0); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
   dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = RH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 6.0) * s.vis); }
   // тени: окно вокруг точки фокуса
