@@ -235,7 +235,7 @@ boardMat.onBeforeCompile = sh => {
     { float streak = bn(vWP.xz*vec2(0.35, 6.)); diffuseColor.rgb *= 0.9 + 0.2*streak;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.), uLogo); }`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-    roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07 - .22*gTrack + .25*gDust, .05, 1.);`)
+    roughnessFactor = clamp(roughnessFactor + (bn(vWP.xz*1.3)-.5)*.16 + (bn(vWP.xz*11.)-.5)*.07 - .1*gTrack + .25*gDust, .26, 1.);   /* асфальт не зеркало: свет искры даёт мягкий отсвет, а не отдельную точку-солнце */`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
     totalEmissiveRadiance += brandGrad(vWP.xz) * uLogo;
     { // ночные улицы между кварталами: тёплый свет фонарей на асфальте — дома не висят в пустоте
@@ -1058,7 +1058,8 @@ const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,220,160,
 { const c = glowTex.image, x = c.getContext('2d'); x.globalCompositeOperation = 'destination-in'; const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(0.78, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height); glowTex.needsUpdate = true; }   // низ ореола гаснет: нет прямого среза об асфальт
 const sparkGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.3, 0.8, 0.36), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
 sparkGlow.scale.setScalar(6);
-const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(1.6, 0.8, 0.25), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+const poolTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.22, 'rgba(255,205,150,0.42)'], [0.55, 'rgba(255,150,70,0.1)'], [1, 'rgba(255,110,40,0)']]);   /* свет на земле без ровной кромки круга */
+const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, color: new THREE.Color(1.15, 0.72, 0.36), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
 const sparkPool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poolMat); sparkPool.rotation.x = -Math.PI / 2; sparkPool.renderOrder = 3;
 const flameMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uI: { value: 1 }, uUp: { value: new THREE.Vector2(0, 1) }, uSide: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
   vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 mv = modelViewMatrix*vec4(0., 0., 0., 1.); mv.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)); gl_Position = projectionMatrix*mv; }`,
@@ -1348,7 +1349,7 @@ const RIG6_D = monotone([9.05, 11.4, 11.95, 12.4, 13.2], [8.0, 6.0, 5.8, 4.2, 2.
 const rig6 = t => {
   const u = s5(9.13, 13.2, t); const s = sp(t); const d = new V3(); SP.poly.dir(s.s, d, 2.5); if (t < T_SLOW_END) d.copy(E); const sd = new V3(-d.z, 0, d.x);
   const D = RIG6_D(t);   // камера почти стоит, пока искра откатывается назад для рывка (11,4–11,95 с)
-  return { pos: s.pos.clone().addScaledVector(d, D).addScaledVector(sd, lerp(5.4, -1.75, s5(9.05, 10.6, t))).add(new V3(0, lerp(2.6, 1.8, u), 0)),
+  return { pos: s.pos.clone().addScaledVector(d, D).addScaledVector(sd, lerp(5.4, -1.75, s5(9.05, 10.6, t)) - 0.9 * s5(11.95, 12.5, t))   /* на рывке камера отходит в сторону: искра проходит мимо дальше, разворот плавнее */.add(new V3(0, lerp(2.6, 1.8, u), 0)),
     look: s.pos.clone().add(new V3(0, 0.9, 0)).lerp(new V3(E.x * 6.6, 4.5, E.z * 6.6), 0.3 * (1 - u)), mm: lerp(32, 28, u), ap: 0.009, roll: 0 };
 };
 const rig7 = t => { const u = s5(12.3, 15.3, t), la = s5(12.95, 13.9, t); return rel(t, lerp(6.0, 5.2, u), lerp(1.85, 1.5, u), lerp(-0.9, -0.5, u) + 0.25 * Math.sin(u * 3), lerp(0.5, 7.5, la), lerp(0.85, 1.4, la), 24, 0.008); };
@@ -1394,8 +1395,8 @@ const rig19k = keyed([
 ]);
 const rig19 = t => { const k = rig19k(t); k.up = UPY.clone().lerp(new V3(0, 0, -1), s5(49.6, 52.6, t)).normalize(); return k; };
 const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 78), look: new V3(0, 0, 78), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
-const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.85, rig5], [9.05, 13.2, rig6], [12.3, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
-  [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 44.4, rig16], [44.2, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
+const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.85, rig5], [9.05, 13.75, rig6], [12.15, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
+  [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 45.0, rig16], [44.1, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
 function camAt(t) {
   let a = -1, b = -1;
   for (let i = 0; i < RIGS.length; i++) if (t >= RIGS[i][0] && t <= RIGS[i][1]) { if (a < 0) a = i; else { b = i; break; } }
@@ -1423,7 +1424,8 @@ function applyCamera(c, t, k, N, jitter) {
   const pos = c.pos.clone().addScaledVector(rr, sx * shk).addScaledVector(uu, sy * shk);
   const look = c.look.clone().addScaledVector(rr, sx * shk * 0.4).addScaledVector(uu, sy * shk * 0.4);
   if (jitter && N > 1) {
-    const rad = Math.sqrt((k + 0.5) / N), a = k * 2.399963, A = c.ap * fd * S.aperture * Math.min(1, N / 24);
+    const hk = 1 / (1 + Math.max(0, c.pos.y - 6) / 8);   /* сверху город резкий: сильное размытие делает его макетом */
+    const rad = Math.sqrt((k + 0.5) / N), a = k * 2.399963, A = c.ap * fd * S.aperture * Math.min(1, N / 24) * hk;
     pos.addScaledVector(rr, rad * Math.cos(a) * A).addScaledVector(uu, rad * Math.sin(a) * A);
   }
   camera.position.copy(pos); camera.up.copy(uu); camera.lookAt(look);
@@ -1482,9 +1484,9 @@ function setupTexts() {
   // финальная карточка на столе
   const flat = (cx, cz, frac) => (tx) => { tx.group.position.set(cx, TABLE_Y + tx.depth * 0.5 + 0.05, cz); tx.group.rotation.set(-Math.PI / 2, 0, 0); tx.group.scale.setScalar(frac * 200 / Math.max(tx.width * tx.st.size, 0.001)); };
   new Txt({ name: 'Финал: talab', text: 'talab', font: 'Inter Black', t0: 54.0, t1: 99, place: flat(0, 68, 0.40), emit: 1.0, depth: 0.16, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.46, t1: 99, place: flat(0, 98, 0.62), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 54.92, t1: 99, place: flat(0, 125, 0.74), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
-  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.38, t1: 99, place: flat(0, 144, 0.6), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: слоган', text: 'Создаём {спрос}\nна ваш бизнес', t0: 54.3, t1: 99, stagger: 0.025, letterIn: 0.35, place: flat(0, 98, 0.62), emit: 1.0, depth: 0.12, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: телефон', text: '+998 97 008 80 09', t0: 54.6, t1: 99, stagger: 0.018, letterIn: 0.3,   /* номер целиком к 55,2 с: читается почти 5 секунд */ place: flat(0, 125, 0.74), emit: 1.0, depth: 0.14, noShadow: true, flatCard: true });
+  new Txt({ name: 'Финал: разбор и сайт', text: 'Бесплатный разбор · talab.uz', t0: 55.0, t1: 99, stagger: 0.02, letterIn: 0.3, place: flat(0, 144, 0.6), emit: 0.8, depth: 0.1, color: 0xc4d2ff, noShadow: true, flatCard: true });
   for (const tx of texts) tx.build();
 }
 
@@ -1511,14 +1513,14 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   sparkG.scale.set(1 / Math.sqrt(s.squash), s.squash, 1 / Math.sqrt(s.squash)).multiplyScalar(Math.max(0.001, s.vis));
   coreMat.uniforms.uT.value = w; coreMat.uniforms.uGain.value = S.spark * 0.8 * (1 + 1.5 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
     sparkLight.position.copy(s.pos).add(new V3(0, 0.4, 0)); sparkLight.intensity = 55 * S.spark * s.vis * (t < 7.05 ? 0 : 1) * (1 + 2 * Math.exp(-Math.max(0, t - T_IMPACT) * 4) * (t > T_IMPACT ? 1 : 0));
-  sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
+  sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = 0.55 * s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
   pathLine.material.uniforms.uS.value = t >= T_SLOW_END ? s.s : -10; pathLine.material.uniforms.uFade.value = 1 - sstep(48.4, 51.5, t);
   const sw = w - W_IMPACT; shock.visible = t > T_IMPACT && sw < 0.35; shock.scale.setScalar(1 + 95 * Math.max(0, sw)); shock.material.opacity = Math.max(0, 1 - sw / 0.3) * S.impact;
   // павильон
   const ig = t >= T_IGNITE ? 1 : 0, igT = Math.max(0, t - T_IGNITE);
   U.uPavGlow.value = ig * s5(T_IGNITE, T_IGNITE + 0.5, t);
   U.uDome.value = ig * s5(T_IGNITE, T_IGNITE + 0.28, t) * (1.0 + 1.6 * Math.exp(-igT * 3)) * S.ignite;   /* купол разгорается за 0,28 с, а не перекрашивается за кадр */ logoDot.material.opacity = s5(53.7, 54.5, t) * Math.min(1, S.logo); logoDot.visible = t > 53.6; U.uPavLogo.value = s5(53.0, 54.4, t) * Math.min(1, S.logo);
-  boardMat.clearcoat = lerp(1, 0.12, s5(53.0, 54.4, t)); boardMat.roughness = lerp(0.3, 0.55, s5(53.0, 54.4, t)); boardMat.envMapIntensity = lerp(1, 0.15, s5(53.0, 54.4, t));
+  boardMat.clearcoat = t < 53.0 ? lerp(0.4, 1, s5(50.5, 52.6, t)) : lerp(1, 0.12, s5(53.0, 54.4, t)); boardMat.clearcoatRoughness = lerp(0.3, 0.1, s5(50.5, 52.6, t));   /* в погоне асфальт без зеркального лака: свет искры не даёт на дороге отдельное «второе солнце» */ boardMat.roughness = lerp(0.3, 0.55, s5(53.0, 54.4, t)); boardMat.envMapIntensity = lerp(1, 0.15, s5(53.0, 54.4, t));
   { const dOpen = s5(47.48, 47.72, t); glassIn.emissiveIntensity = ig ? (1.5 + 2.0 * Math.exp(-igT * 3)) * S.ignite : 0.03 + 0.25 * dOpen; }
   neonLight.intensity = neonFn(t) * 5;
   if (minaretLanternMat) minaretLanternMat.emissiveIntensity = lerp(0.05, 1.5, s5(21.12, 21.34, t)) * (1 - 0.7 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.05, t))));
@@ -1543,7 +1545,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   setTrail(t, camera.position);
   dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uNeonP.value.copy(SIGN_POS); dustMat.uniforms.uNeonI.value = Math.min(1.2, neonFn(t) * 0.5) * (t < 47.5 ? 1 : 0); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
   dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = RH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-  { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 9.5) * s.vis); }
+  { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.22, 1.3, 5.5) * s.vis); }   /* ореол не растёт в «зону» на общих планах */
   { sparkFlame.visible = s.vis > 0.01; sparkFlame.position.copy(s.pos); sparkFlame.scale.setScalar(SPARK_R * 1.02 * s.vis);
     flameMat.uniforms.uT.value = w; flameMat.uniforms.uI.value = S.spark * (t < 7.05 ? 0 : 1) * (0.85 + 0.6 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
     const ux = _v.set(0, 1, 0).applyQuaternion(camera.quaternion.clone().invert()); flameMat.uniforms.uSide.value = sat(Math.hypot(ux.x, ux.y) * 1.3); flameMat.uniforms.uUp.value.set(ux.x, ux.y).normalize(); }

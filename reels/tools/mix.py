@@ -129,17 +129,17 @@ prev = neon_v(0); clicks = 0
 for x in np.arange(0.02, 8.0, 1 / 600):
     v = neon_v(x)
     if (prev > 0.5) != (v > 0.5) and clicks < 14:
-        place(fx, 'switch2', x, -11 + rng.uniform(-2, 1), pan=-0.1, pitch=1.7 + rng.uniform(-0.1, 0.1), what='щелчок реле неона', dur=0.12, fo=0.05); clicks += 1
+        place(fx, 'switch2', x, -10 + rng.uniform(-1.5, 1), pan=-0.1, pitch=1.7 + rng.uniform(-0.1, 0.1), what='щелчок реле неона', dur=0.12, fo=0.05); clicks += 1
     prev = v
 # надписи
 # надписи: у каждой свой звук, без одинаковых пар
-cap = [(2.7, 'whooshB', 'boom2', 1.3, -13), (5.35, 'whooshA', 'switch1', 0.55, -13), (10.6, 'whooshC', None, 1.0, -15), (29.6, 'whooshB', 'boom1', 1.3, -13), (39.7, 'whooshA', 'switch2', 0.7, -13), (49.2, 'whooshC', 'boom1', 1.2, -13)]
+cap = [(2.7, 'whooshB', 'boom2', 1.3, -13), (5.35, 'whooshA', 'switch1', 0.55, -10), (10.6, 'whooshC', None, 1.0, -15), (29.6, 'whooshB', 'boom1', 1.3, -11), (39.7, 'whooshA', 'switch2', 0.7, -8), (49.2, 'whooshC', 'boom1', 1.2, -13)]
 for t, sw, tick, p, db in cap:
     place(fx, sw, t + 0.06, db - 5, pan=rng.uniform(-0.2, 0.2), pitch=1.1, what='надпись: вдох воздуха', align='peak', reverse=True)
     if tick: place(fx, tick, t, db - 2, pan=rng.uniform(-0.15, 0.15), pitch=p, what='появление надписи', align='peak', dur=0.4, fo=0.2)
 place(fx, 'shimmer', 10.25, -13, pitch=0.95, what='появление «talab» (сияние)', fo=0.9)
 place(fx, 'boom1', 10.25, -14, pitch=1.25, what='появление «talab» (толчок)', align='peak', fo=0.2)
-for t, p, db in [(54.0, 1.15, -10), (54.46, 1.3, -11), (54.92, 1.05, -9), (55.38, 1.45, -12)]:   # карточка — на долю раньше
+for t, p, db in [(54.0, 1.15, -10), (54.3, 1.3, -11), (54.6, 1.05, -9), (55.0, 1.45, -12)]:   # карточка — на долю раньше
     place(fx, 'whooshB', t + 0.04, db - 6, pan=rng.uniform(-0.12, 0.12), pitch=1.3, what='строка финальной карточки: вдох', align='peak', reverse=True)
     place(fx, 'switch1', t - 0.02, db, pan=rng.uniform(-0.12, 0.12), pitch=p * 0.7, what='строка финальной карточки ложится на доску', dur=0.25, fo=0.1)
 # неисправная буква вывески сыплет искрами (в сцене — 0,32 и 1,62 с)
@@ -178,23 +178,23 @@ while pos < len(big) - len(roll):
 pitch = 0.78 + 0.5 * np.clip(speed / 16, 0, 1)
 ph = np.cumsum(pitch); ph = np.clip(ph, 0, len(big) - 2); i = ph.astype(np.int64); f = (ph - i)[:, None]
 rollbed = big[i] * (1 - f) + big[i + 1] * f
-gain = np.where((tt > 9.85) & (tt < 47.7), 10 ** ((-33 + 12 * np.clip(speed / 14, 0, 1)) / 20), 0)   # качение тише треска огня
+gain = np.where((tt > 9.85) & (tt < 47.7), 10 ** ((-31 + 12 * np.clip(speed / 14, 0, 1)) / 20), 0)   # качение тише треска огня (+3 дБ: герой не тише щелчков)
 gain = np.convolve(gain, np.ones(2400) / 2400, 'same')
 fx += lowpass(rollbed, 6500) * gain[:, None]
 journal.append((9.9, 297, 'Качение искры (громкость и высота по скорости) — до 47.7 с', 'roll', -20, 0, 1, 'Эффекты'))
 crk = S('sparks'); crk = crk[onset(crk):]; crk = np.concatenate([crk, crk[::-1], crk, crk[::-1]] * 12)[:N]
-cgain = np.where((tt > 9.9) & (tt < 47.7), 10 ** ((-25 + 9 * np.clip(speed / 14, 0, 1)) / 20), 0)   # искра звучит огнём
+cgain = np.where((tt > 9.9) & (tt < 47.7), 10 ** ((-23 + 9 * np.clip(speed / 14, 0, 1)) / 20), 0)   # искра звучит огнём (+2 дБ)
 cgain = np.convolve(cgain, np.ones(2400) / 2400, 'same')
 fx += highpass(crk, 900) * cgain[:, None]
 journal.append((9.9, 297, 'Огненный треск плазмы искры (громкость по скорости) — до 47.7 с', 'sparks', -24, 0, 1, 'Эффекты'))
 # ворота вырастают и вспыхивают
 for k, t in enumerate([12.92, 17.54, 20.31]):   # ворота встают на долях за ~1,4 с до проезда искры
     place(fx, 'stone', t, -9, pan=-0.2 + 0.2 * k, pitch=1.5, what=f'ворота {k + 1} вырастают из асфальта', dur=0.7, fo=0.25)
-    place(fx, 'switch1', t, -8, pan=-0.2 + 0.2 * k, pitch=0.5, what=f'ворота {k + 1}: механический щелчок', dur=0.3, fo=0.1)
+    place(fx, 'switch1', t, -10, pan=-0.2 + 0.2 * k, pitch=0.5, what=f'ворота {k + 1}: механический щелчок', dur=0.3, fo=0.1)
 for k, t in enumerate([14.31, 18.46, 21.69]):
-    place(fx, 'flyby', t + 0.08, -19, pan=0.25 * (1 if k % 2 else -1), pitch=1.0 + 0.06 * k, what='искра проносится под воротами', align='peak')
-    place(fx, 'switch1', t, -7, pitch=0.75 - 0.04 * k, what=f'ворота {k + 1} зажигаются (щелчок)', dur=0.5, fo=0.2)
-    place(fx, 'sparks', t + 0.02, -8, pan=0.1, pitch=1.1, what='искры с балки ворот', dur=0.7, fo=0.35)
+    place(fx, 'flyby', t + 0.08, -13, pan=0.25 * (1 if k % 2 else -1), pitch=1.0 + 0.06 * k, what='искра проносится под воротами', align='peak')
+    place(fx, 'switch1', t, -10, pitch=0.75 - 0.04 * k, what=f'ворота {k + 1} зажигаются (щелчок)', dur=0.5, fo=0.2)
+    place(fx, 'sparks', t + 0.02, -10, pan=0.1, pitch=1.1, what='искры с балки ворот', dur=0.7, fo=0.35)
 # фонари включаются цепочкой
 k = 0
 lamp_r = np.random.default_rng(31); lt = []; x = 12.25
@@ -203,7 +203,7 @@ x = 34.7
 while x < 36.6: lt.append(x); x += lamp_r.uniform(0.45, 1.1)
 for t in lt:
     nm = ['switch1', 'switch2'][lamp_r.integers(0, 2)]
-    place(fx, nm, float(t), -8 + lamp_r.uniform(-1.5, 1.5) - (1 if nm == 'drop' else 0), pan=lamp_r.uniform(-0.3, 0.3), pitch=(1.6 if nm == 'drop' else 1.0) + lamp_r.uniform(-0.15, 0.2), what='фонарь включается', dur=0.25, fo=0.1); k += 1
+    place(fx, nm, float(t), -9 + lamp_r.uniform(-1.0, 1.0) - (1 if nm == 'drop' else 0), pan=lamp_r.uniform(-0.3, 0.3), pitch=(1.6 if nm == 'drop' else 1.0) + lamp_r.uniform(-0.15, 0.2), what='фонарь включается', dur=0.25, fo=0.1); k += 1
 # пролёты камеры
 for t, nm, db, pn, p in [(2.5, 'whooshB', -27, -0.2, 0.9), (5.2, 'whooshC', -27, 0.2, 0.85), (12.75, 'flyby', -15, 0.3, 0.95), (15.1, 'whooshB', -24, -0.3, 1.1),
                          (17.55, 'whooshA', -22, 0.2, 0.9), (20.6, 'whooshA', -20, -0.2, 1.0), (23.08, 'whooshB', -21, 0.3, 0.95), (27.3, 'whooshC', -22, -0.2, 0.8),
@@ -212,7 +212,7 @@ for t, nm, db, pn, p in [(2.5, 'whooshB', -27, -0.2, 0.9), (5.2, 'whooshC', -27,
     place(fx, nm, t, db, pan=pn, pitch=p, what='пролёт камеры', align='peak')
 # минарет: фонарь загорается, когда искра входит в вираж (доля 23,08)
 place(fx, 'switch1', 21.23, -8, pan=-0.1, pitch=0.62, what='часы на башне загораются (башня в кадре)', dur=0.4, fo=0.15)
-place(fx, 'shimmer', 21.25, -16, pan=-0.1, pitch=1.15, what='свечение циферблатов башни', fo=0.8)
+place(fx, 'shimmer', 21.25, -11, pan=-0.1, pitch=1.15, what='свечение циферблатов башни', fo=0.8)
 # рулетка, дверь, ступени
 for k2, (t, pn) in enumerate([(44.25, -0.55), (44.95, 0.5), (45.6, -0.45), (46.2, 0.4), (46.75, -0.3)]):
     place(fx, 'whooshC', t, -14 - k2, pan=pn, pitch=1.05 + 0.06 * k2, what='искра проносится по кольцу вокруг павильона', align='peak')
@@ -233,7 +233,7 @@ place(fx, 'shimmer', 57.2, -13, pitch=1.2, what='блик на логотипе 
 
 for k3, t in enumerate([14.31, 18.46, 21.69]):
     place(fx, 'stone', t + 0.35, -13, pan=-0.15 + 0.15 * k3, pitch=1.35, what=f'ворота {k3 + 1} уходят в асфальт', dur=0.6, fo=0.25)
-    place(fx, 'switch1', t + 0.35, -8, pan=-0.15 + 0.15 * k3, pitch=0.5, what=f'ворота {k3 + 1}: механический щелчок', dur=0.3, fo=0.1)
+    place(fx, 'switch1', t + 0.35, -10, pan=-0.15 + 0.15 * k3, pitch=0.5, what=f'ворота {k3 + 1}: механический щелчок', dur=0.3, fo=0.1)
 place(fx, 'whooshA', 40.61, -18, pitch=0.85, what='камера опускается за искру (порыв на склейке музыки)', align='peak')
 
 # ударные слои в начале медленных звуков: у события есть чёткая атака в нужный кадр
@@ -248,7 +248,7 @@ duck_db = np.zeros(N)
 att, hold, rel = int(0.008 * SR), int(0.10 * SR), int(0.16 * SR)
 for (t, fr, what, name, db, pn, p, bus) in journal:
     if bus != 'Эффекты' or any(k in what for k in DUCK_SKIP): continue
-    depth = 6.0 if 'фонарь включается' in what else (5.0 if db <= -11 else 3.0)
+    depth = 3.5 if 'фонарь включается' in what else (4.0 if db <= -11 else 2.0)   # музыка проседает меньше прежнего (было 6/5/3 дБ): без «качания»
     hd = int(0.06 * SR) if ('фонарь включается' in what or 'щелчок' in what) else hold   # частые щелчки: короче, чтобы музыка не «качалась»
     seg = np.concatenate([np.linspace(0, depth, att, endpoint=False), np.full(hd, depth), np.linspace(depth, 0, rel)])
     lo = int(t * SR) - att; a0 = max(0, -lo); lo = max(0, lo); seg = seg[a0:][:max(0, N - lo)]
