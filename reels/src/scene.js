@@ -631,15 +631,17 @@ posts.castShadow = true; posts.userData.vz = 'Фонари'; heads.userData.vz =
 const _c = new THREE.Color(), _c2 = new THREE.Color();
 const LAMP_WARM = new THREE.Color(7.5, 4.6, 2.2), PLAZA_WARM = new THREE.Color(9, 5.6, 2.6);
 function setLamps(t) {
+  const cpos = camAt(t).pos;   // шар фонаря у самого объектива не выбивает кадр белым пятном
   lamps.forEach((l, i) => {
     const sk = (l.h + 0.4) * s5(l.sinkT, l.sinkT + 0.7, t);
     _q.identity(); _p.set(l.x, l.h / 2 - sk, l.z); _s.set(1, l.h, 1); posts.setMatrixAt(i, _m.compose(_p, _q, _s));
-    _p.set(l.x, l.h + 0.08 - sk, l.z); _s.setScalar(1); heads.setMatrixAt(i, _m.compose(_p, _q, _s));
+    const nearCam = sstep(1.2, 5.0, Math.hypot(l.x - cpos.x, l.h + 0.08 - cpos.y, l.z - cpos.z));
+    _p.set(l.x, l.h + 0.08 - sk, l.z); _s.setScalar(Math.max(1e-4, 0.55 + 0.45 * nearCam)); heads.setMatrixAt(i, _m.compose(_p, _q, _s));
     const on = sstep(l.lit, l.lit + 0.08, t), fl = Math.exp(-Math.max(0, t - l.lit) * 5) * on;
     const dip = 1 - 0.75 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.02, t)));
     if (l.plaza) _c.setRGB(0.05, 0.05, 0.06).lerp(PLAZA_WARM, on);
     else _c.setRGB(l.cold ? 1.6 : 0.05, l.cold ? 2.0 : 0.05, l.cold ? 2.6 : 0.07).lerp(LAMP_WARM, on).multiplyScalar(dip * (1 + fl));
-    heads.setColorAt(i, _c);
+    heads.setColorAt(i, _c2.copy(_c).multiplyScalar(0.22 + 0.78 * nearCam));
     _p.set(l.x, 0.175 - sk, l.z); _s.set(3.6, 1, 3.6); pools.setMatrixAt(i, _m.compose(_p, _q, _s));
     pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.035 : 0.045) * (sk > 0.3 ? 0 : 1)));
   });
@@ -969,6 +971,8 @@ function setPeople(t, w) {
     if (wk.wp.bounce) { s = ((s % (2 * L)) + 2 * L) % (2 * L); if (s > L) s = 2 * L - s; }
     wk.wp.poly.at(s, _p); wk.wp.poly.dir(s, _v);
     _p.x += -_v.z * wk.lat; _p.z += _v.x * wk.lat; _p.y = 0.16;
+    if (w > W_IMPACT) { const dx = _p.x - I0.x, dz = _p.z - I0.z, d = Math.hypot(dx, dz) + 1e-4;   // ударная волна отбрасывает прохожих у места удара
+      const k = 1.3 * Math.exp(-d / 3.5) * sat((w - W_IMPACT) / 0.04) * Math.exp(-Math.max(0, w - W_IMPACT - 0.2) * 1.5); _p.x += dx / d * k; _p.z += dz / d * k; }
     const a = fadeEnd * cr; if (a <= 0.001) { people.setMatrixAt(k, ZERO); k++; continue; }
     people.setMatrixAt(k, person(_v, Math.sign(wk.v), 0.95 * Math.sqrt(a), w * 7 * Math.abs(wk.v) + wk.s0 * 3, 0));
     { const h = hash1(wk.s0 * 3.7); if (h < 0.6) _c.setRGB(0.92, 0.92, 0.95); else if (h < 0.8) _c.setRGB(0.95, 0.78, 0.55); else _c.setRGB(0.62, 0.74, 0.95); }
@@ -1341,7 +1345,7 @@ const rig17k = keyed([
   kf(44.0, [9.6, 3.4, -11.8], [0, 2.5, 0], 28),
   kf(44.7, [E.x * 5 + PSIDE.x * 8, 15, E.z * 5 + PSIDE.z * 8], [0, 1.5, 0], 29),
   kf(45.5, [E.x * 3 + PSIDE.x * 5, 29, E.z * 3 + PSIDE.z * 5], [0, 0.6, 0], 30),   /* выше и ближе к центру: кольцо площади не закрыто куполом */
-  kf(46.3, [E.x * 4, 32, E.z * 4], [0, 0.3, 0], 30),
+  kf(46.3, [E.x * 2.5, 36, E.z * 2.5], [0, 0.3, 0], 30),
   kf(47.3, [E.x * 15.2, 9.0, E.z * 15.2], [E.x * 4.8, 4.6, E.z * 4.8], 28),
   kf(47.8, [E.x * 15.6, 8.0, E.z * 15.6], [E.x * 4.5, 5.0, E.z * 4.5], 28),
 ]);
