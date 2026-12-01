@@ -651,8 +651,8 @@ function setLamps(t) {
     if (l.plaza) _c.setRGB(0.05, 0.05, 0.06).lerp(PLAZA_WARM, on);
     else _c.setRGB(l.cold ? 1.6 : 0.05, l.cold ? 2.0 : 0.05, l.cold ? 2.6 : 0.07).lerp(LAMP_WARM, on).multiplyScalar(dip * (1 + fl));
     heads.setColorAt(i, _c2.copy(_c).multiplyScalar(0.22 + 0.78 * nearCam));
-    _p.set(l.x, 0.175 - sk, l.z); _s.set(3.6, 1, 3.6); pools.setMatrixAt(i, _m.compose(_p, _q, _s));
-    pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.035 : 0.045) * (sk > 0.3 ? 0 : 1)));
+    _p.set(l.x, 0.175 - sk, l.z); _s.set(2.5, 1, 2.5); pools.setMatrixAt(i, _m.compose(_p, _q, _s));   /* пятно света под фонарём, а не мутный ореол на общих планах */
+    pools.setColorAt(i, _c2.copy(_c).multiplyScalar((l.plaza ? 0.045 : 0.058) * (sk > 0.3 ? 0 : 1)));
   });
   posts.instanceMatrix.needsUpdate = true; heads.instanceMatrix.needsUpdate = true; heads.instanceColor.needsUpdate = true;
   pools.instanceMatrix.needsUpdate = true; if (pools.instanceColor) pools.instanceColor.needsUpdate = true;
@@ -1001,7 +1001,8 @@ function setPeople(t, w) {
     if (w > W_IMPACT) { const dx = _p.x - I0.x, dz = _p.z - I0.z, d = Math.hypot(dx, dz) + 1e-4;   // ударная волна отбрасывает прохожих у места удара
       const k = 1.3 * Math.exp(-d / 3.5) * sat((w - W_IMPACT) / 0.04) * Math.exp(-Math.max(0, w - W_IMPACT - 0.2) * 1.5); _p.x += dx / d * k; _p.z += dz / d * k; }
     const a = fadeEnd * cr; if (a <= 0.001) { people.setMatrixAt(k, ZERO); k++; continue; }
-    people.setMatrixAt(k, person(_v, Math.sign(wk.v), (0.86 + 0.2 * hash1(wk.s0 * 5.3)) * Math.sqrt(a), w * 7 * Math.abs(wk.v) + wk.s0 * 3, 0));
+    { const sg = Math.sign(wk.v); _v.multiplyScalar(sg); if (SPK.vis > 0.3) { const tx = SPK.pos.x - _p.x, tz = SPK.pos.z - _p.z, td = Math.hypot(tx, tz) + 1e-4, kk = 0.55 * sat((5.0 - td) / 2.5); if (kk > 0) { _v.x = lerp(_v.x, tx / td, kk); _v.z = lerp(_v.z, tz / td, kk); _v.normalize(); } }   /* прохожие оборачиваются на искру */
+      people.setMatrixAt(k, person(_v, 1, (0.86 + 0.2 * hash1(wk.s0 * 5.3)) * Math.sqrt(a), w * 7 * Math.abs(wk.v) + wk.s0 * 3, 0)); }
     { const c3 = PEOPLE_PAL[Math.floor(hash1(wk.s0 * 3.7) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
     people.setColorAt(k, _c); k++;
   }
@@ -1149,6 +1150,7 @@ const BURST_PRE = [];
 function prepBursts() { BURST_PRE.length = 0; for (const b of bursts) { const r = rng(b.seed * 977 + 13); const arr = []; for (let i = 0; i < b.n; i++) { const th = r() * Math.PI * 2, ph = Math.acos(lerp(1, -0.15, Math.pow(r(), b.up))); const v = lerp(b.sp[0], b.sp[1], Math.pow(r(), 1.6)); const vv = new V3(Math.sin(ph) * Math.cos(th) * v, Math.cos(ph) * v, Math.sin(ph) * Math.sin(th) * v); if (b.kick) vv.addScaledVector(b.kick, v); arr.push({ v: vv, life: lerp(b.life[0], b.life[1], r()), s: (0.03 + r() * 0.04) * b.sz }); } BURST_PRE.push(arr); } }
 function setSparks(w) {   // занимают ячейки только живые частицы
   let k = 0; const g = 980;
+  const slowK = 1 - 0.5 * s5(T_IMPACT - 0.05, T_IMPACT + 0.1, CUR_T) * (1 - s5(T_SLOW_END - 0.1, T_SLOW_END + 0.3, CUR_T));   /* в замедлении искорки — мелкие точки, а не «конфетти» */
   for (let bi = 0; bi < bursts.length && k < NB_MAX; bi++) {
     const b = bursts[bi]; const dt = w - b.wT;
     if (dt < 0 || dt > b.maxLife) continue;
@@ -1162,7 +1164,7 @@ function setSparks(w) {   // занимают ячейки только живы
       _v.set(p.v.x * drag, p.v.y * drag - gr * dt, p.v.z * drag);
       const spd = _v.length(); _q.setFromUnitVectors(_v2.set(1, 0, 0), _v.normalize());
       const fade = 1 - sstep(p.life * 0.5, p.life, dt);
-      _s.set(p.s + Math.min(spd * 0.0016, 0.35), p.s, p.s); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));
+      const ps = p.s * slowK; _s.set(ps + Math.min(spd * 0.0016, 0.35) * slowK, ps, ps); sparks.setMatrixAt(k, _m.compose(_p, _q, _s));
       sparks.setColorAt(k, _c.setRGB(b.col[0], b.col[1], b.col[2]).multiplyScalar(fade * (0.75 + 1.3 * Math.exp(-dt * 4))));
       k++;
     }
@@ -1456,13 +1458,13 @@ function setupTexts() {
   new Txt({ name: 'Вывеска «ОТКРЫТО»', text: 'ОТКРЫТО', t0: -2, t1: 999, stagger: 0, letterIn: 0.01, emit: 2.4, sideEmit: 0.55, color: 0xff9a36, depth: 0.1,
     place: (tx) => { const sc = 3.4 / Math.max(tx.width * tx.st.size, 0.001); tx.group.scale.setScalar(sc); tx.group.position.copy(SIGN_POS).addScaledVector(E, 0.14); tx.group.rotation.set(0, Math.atan2(E.x, E.z), 0); },
     ignite: neonFn });
-  new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.7, t1: 5.3, follow: { rel: 0.5, maxDist: 9, sy: -0.12, frac: 0.6 }, emit: 1.6 });
-  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, follow: { rel: 0.5, maxDist: 12, sy: -0.33, frac: 0.66 }, emit: 1.6 });
+  new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.62, t1: 5.3, follow: { rel: 0.5, maxDist: 9, sy: -0.12, frac: 0.6 }, emit: 1.6 });
+  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.27, t1: 7.4, follow: { rel: 0.5, maxDist: 12, sy: -0.33, frac: 0.66 }, emit: 1.6 });
   new Txt({ name: 'Надпись: talab', text: 'talab', font: 'Inter Black', t0: 10.25, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.52, frac: 0.42 }, emit: 1.9 });
   new Txt({ name: 'Надпись: перевод', text: 'по-узбекски — «{спрос}»', t0: 10.6, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.37, frac: 0.6 }, emit: 1.6 });
-  new Txt({ name: 'Надпись: мы создаём спрос', text: 'Мы создаём {спрос}\nна ваш бизнес', t0: 29.6, t1: 34.2, follow: { rel: 0.5, maxDist: 30, sy: 0.42, frac: 0.8 }, emit: 1.7 });
-  new Txt({ name: 'Надпись: поток клиентов', text: 'Поток клиентов —\nк вам', t0: 39.7, t1: 43.6, follow: { rel: 0.5, maxDist: 15, sy: 0.42, frac: 0.74 }, emit: 1.7 });
-  new Txt({ name: 'Надпись: центр спроса', text: 'Ваш бизнес —\nв центре {спроса}', t0: 49.2, t1: 51.95, follow: { rel: 0.5, maxDist: 34, sy: 0.45, frac: 0.8 }, emit: 1.8 });
+  new Txt({ name: 'Надпись: мы создаём спрос', text: 'Мы создаём {спрос}\nна ваш бизнес', t0: 29.52, t1: 34.2, follow: { rel: 0.5, maxDist: 30, sy: 0.42, frac: 0.8 }, emit: 1.7 });
+  new Txt({ name: 'Надпись: поток клиентов', text: 'Поток клиентов —\nк вам', t0: 39.62, t1: 43.6, follow: { rel: 0.5, maxDist: 15, sy: 0.42, frac: 0.74 }, emit: 1.7 });
+  new Txt({ name: 'Надпись: центр спроса', text: 'Ваш бизнес —\nв центре {спроса}', t0: 49.12, t1: 51.95, follow: { rel: 0.5, maxDist: 34, sy: 0.45, frac: 0.8 }, emit: 1.8 });
   // ворота над северо-западным проспектом
   const words = [['СТРАТЕГИЯ', 14.31], ['РЕКЛАМА', 18.46], ['КОНТЕНТ', 21.69]];   // на долях музыки
   const gateMat = new THREE.MeshStandardMaterial({ color: 0x1d2330, roughness: 0.4, metalness: 1 });
