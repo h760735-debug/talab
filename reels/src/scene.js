@@ -115,7 +115,7 @@ const mFinal = postMat(`uniform sampler2D tAcc, tBloom, tStreak; uniform float u
   void main(){
     vec3 c = texture2D(tAcc, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
     { vec3 st = vec3(0.); float ws = 0.;   // анаморфный блик объектива: горизонтальная полоса только от самых ярких источников
-      for (int i = -24; i <= 24; i++) { float x = float(i) / 24.; float w = exp(-abs(x) * 3.2); st += max(texture2D(tStreak, vec2(vUv.x + x * .34, vUv.y)).rgb - 1.3, 0.) * w; ws += w; }
+      for (int i = -24; i <= 24; i++) { float x = float(i) / 24.; float w = exp(-abs(x) * 3.2); st += max(texture2D(tStreak, vec2(vUv.x + x * .34, vUv.y)).rgb - 2.0, 0.) * w; ws += w; }
       c += st / ws * vec3(.75, .85, 1.) * uStreak; }
     c *= uExp * (1. + uFlash);
     c = aces(c / 0.6);
@@ -140,6 +140,16 @@ scene.background = new THREE.Color(0x02040c);
 const FOG = new THREE.Color(0x070c26);
 scene.fog = new THREE.FogExp2(FOG, 0.011);
 const camera = new THREE.PerspectiveCamera(40, RW / RH, 0.05, 3000);
+// студия вокруг макета: мягкая дымка у горизонта и далёкие размытые огни ламп — не «край игрового уровня»
+const hazeMat = new THREE.ShaderMaterial({ uniforms: { uI: { value: 1 } }, side: THREE.BackSide, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, fog: false,
+  vertexShader: `varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }`,
+  fragmentShader: `uniform float uI; varying float vY; void main(){ float a = smoothstep(150., 0., vY) * smoothstep(-60., -5., vY); gl_FragColor = vec4(vec3(.035, .06, .16) * a * uI, 1.); }` });
+const haze = new THREE.Mesh(new THREE.CylinderGeometry(420, 420, 260, 64, 1, true), hazeMat); haze.position.y = 60; haze.renderOrder = -10; haze.frustumCulled = false; scene.add(haze);
+const bokehTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.55, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const studioLights = [];
+{ const r = rng(909); for (let i = 0; i < 46; i++) { const a = r() * Math.PI * 2, rad = 110 + r() * 85, warm = r() < 0.6, k = 0.8 + r() * 1.6;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: bokehTex, color: warm ? new THREE.Color(1.0 * k, 0.68 * k, 0.38 * k) : new THREE.Color(0.5 * k, 0.66 * k, 1.0 * k), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+    sp.position.set(Math.cos(a) * rad, 2 + r() * 38, Math.sin(a) * rad); sp.scale.setScalar(1.5 + r() * 3.2); sp.userData.vz = 'Огни студии'; scene.add(sp); studioLights.push(sp); } }
 camera.filmGauge = 35;
 
 const LIN = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
@@ -443,7 +453,7 @@ function rollQ(s, out) { const f = clamp(s / 0.05, 0, ROLLQ.length - 1.001), i =
 
 function SparkTmp() { return { pos: new V3(), dir: new V3(), side: new V3(), s: 0, vis: 0, squash: 1, q: new THREE.Quaternion(), speed: 0 }; }
 const SPK = SparkTmp();
-const FALL_FROM = new V3(I0.x + 15, 54, I0.z + 15);
+const FALL_FROM = new V3(I0.x + 9, 30, I0.z + 9);   /* метеор из-за павильона: весь путь до площади помещается в кадр */
 // замах перед погоней: искра откатывается назад (11,4–11,9 с) и срывается вперёд на сильную долю 12,0 с
 function sparkRock(t) { if (t < 11.4 || t > 12.14) return 0; return t < 11.9 ? -0.55 * s5(11.4, 11.9, t) : -0.55 * (1 - s5(11.9, 12.14, t)); }
 function sparkState(t, o = SPK, rock = true) {
@@ -831,10 +841,10 @@ const doorTex = canvasTex(256, 400, (x, w, h) => {
   const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5a2508'); g.addColorStop(0.45, '#c86a1c'); g.addColorStop(0.8, '#f6b04a'); g.addColorStop(1, '#ffe0a0'); x.fillStyle = g; x.fillRect(0, 0, w, h);
   const r = x.createRadialGradient(w / 2, h * 0.82, 4, w / 2, h * 0.82, w * 0.75); r.addColorStop(0, 'rgba(255,240,200,0.9)'); r.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = r; x.fillRect(0, 0, w, h);
   const rr = rng(77); for (let i = 0; i < 9; i++) { const px = w * (0.06 + rr() * 0.88), py = h * (0.08 + rr() * 0.1); x.fillStyle = 'rgba(255,245,210,0.95)'; x.beginPath(); x.arc(px, py, 4 + rr() * 3, 0, 7); x.fill(); x.fillStyle = 'rgba(70,30,6,0.6)'; x.fillRect(px - 0.8, 0, 1.6, py); }
-  for (let i = 0; i < 7; i++) { const px = w * (0.08 + rr() * 0.84), sc = 0.7 + rr() * 0.5, by = h * (0.97 - rr() * 0.06); x.fillStyle = `rgba(${40 + rr() * 30},${16 + rr() * 10},4,${0.55 + rr() * 0.25})`; x.beginPath(); x.ellipse(px, by - 55 * sc, 13 * sc, 46 * sc, 0, 0, 7); x.fill(); x.beginPath(); x.arc(px, by - 112 * sc, 11 * sc, 0, 7); x.fill(); }
 });
-const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 3.48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.2, 1.0), map: doorTex, transparent: true, opacity: 0, depthWrite: false }));
-doorGlow.position.set(0, 1.6, PD / 2 - 0.935); portal.add(doorGlow);
+const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 3.36), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.2, 1.0), map: doorTex, transparent: true, opacity: 0, depthWrite: false }));
+doorGlow.position.set(0, 1.66, PD / 2 - 0.935); portal.add(doorGlow);
+
 // гульдаста — угловые колонны с фонариками
 for (const sd of [-1, 1]) { const g = new THREE.Group(); g.position.set(sd * (PW / 2 - 0.05), 0, PD / 2 - 0.15); portal.add(g);
   const col = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, PH + 0.5, 24), ganch); col.position.y = (PH + 0.5) / 2; g.add(col);
@@ -916,10 +926,24 @@ for (let j = 0; j < NF; j++) { const u = j / NF; followers.push({ d: 0.3 + 6.2 *
 const NS = 1100, streams = [];
 for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(j * 2.71) * 30, v: 6 + hash1(j * 1.33) * 5, lat: (hash1(j * 8.11) - 0.5) * 2 * (BH - 0.35), b: 0.7 + hash1(j * 4.4) * 0.6 }); }
 const NP = walkers.length + NF + NS;
-const people = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), NP);
-const _xAx = new V3(1, 0, 0), _pq = new THREE.Quaternion(), _pd = new V3();
-function streak(dir, sgn, r, el) { _pd.copy(dir).multiplyScalar(sgn); _pd.y = 0; if (_pd.lengthSq() < 1e-6) _pd.set(1, 0, 0); _pq.setFromUnitVectors(_xAx, _pd.normalize()); return _m.compose(_p, _pq, _s.set(r * el, r, r)); }
-people.frustumCulled = false; people.userData.vz = 'Люди-огоньки'; scene.add(people);
+// люди — фигурки, как на архитектурном макете: туловище-капсула и голова, белый матовый пластик, чуть светятся в ночи
+const personGeo = (() => { const body = new THREE.CapsuleGeometry(0.085, 0.3, 3, 10); body.translate(0, 0.085 + 0.15 + 0.02, 0);
+  const head = new THREE.SphereGeometry(0.07, 12, 8); head.translate(0, 0.085 * 2 + 0.3 + 0.1, 0);
+  const g = mergeGeometries([body.toNonIndexed(), head.toNonIndexed()]); g.computeVertexNormals(); return g; })();
+const personMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, emissive: 0xffffff, emissiveIntensity: 0.14 });
+personMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_INSTANCING_COLOR\n totalEmissiveRadiance *= vColor;\n#endif'); };
+const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
+const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pd = new V3();
+// фигурка: стоит по направлению движения, на шагу покачивается; run — бег (наклон и частый шаг)
+function person(dir, sgn, sc, phase, run) { _pd.copy(dir).multiplyScalar(sgn); const yaw = Math.atan2(_pd.x, _pd.z);
+  const step = Math.abs(Math.sin(phase)); _p.y += 0.025 * step * sc * (1 + run);
+  _pe.set(0.07 + 0.12 * run, yaw, 0.04 * Math.sin(phase * 0.5), 'YXZ'); _pq.setFromEuler(_pe); return _m.compose(_p, _pq, _s.setScalar(sc)); }
+people.frustumCulled = false; people.userData.vz = 'Люди'; scene.add(people);
+// клиенты в дверях: появляются только после того, как искра вкатилась внутрь (силуэты на фоне света рынка)
+const doorPeople = [];
+{ const mat = new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 0.85 });
+  [[-0.62, 0.16, 0.2], [-0.25, 0.32, -0.1], [0.12, 0.2, 0.25], [0.5, 0.34, -0.2], [0.78, 0.1, 0.1], [-0.05, 0.55, 3.0]].forEach(([x, z, yaw], i) => {
+    const m = new THREE.Mesh(personGeo, mat); m.position.set(x, 0.0, PD / 2 - 0.935 + z); m.rotation.y = yaw; m.scale.setScalar(1.55); m.visible = false; m.userData.vzPart = 'клиенты в дверях'; portal.add(m); doorPeople.push({ m, x, t0: T_IGNITE + 0.1 + i * 0.11 }); }); }
 people.setColorAt(0, _c.setRGB(1, 1, 1));
 const _v = new V3(), _v2 = new V3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 function setPeople(t, w) {
@@ -930,11 +954,11 @@ function setPeople(t, w) {
     const L = wk.wp.poly.L;
     if (wk.wp.bounce) { s = ((s % (2 * L)) + 2 * L) % (2 * L); if (s > L) s = 2 * L - s; }
     wk.wp.poly.at(s, _p); wk.wp.poly.dir(s, _v);
-    _p.x += -_v.z * wk.lat; _p.z += _v.x * wk.lat; _p.y = 0.32 + 0.03 * Math.sin(w * 9 + wk.s0);
+    _p.x += -_v.z * wk.lat; _p.z += _v.x * wk.lat; _p.y = 0.16;
     const a = fadeEnd * cr; if (a <= 0.001) { people.setMatrixAt(k, ZERO); k++; continue; }
-    people.setMatrixAt(k, streak(_v, Math.sign(wk.v), 0.034 * Math.sqrt(a), 2.8 + Math.abs(wk.v) * 0.9));
-    { const h = hash1(wk.s0 * 3.7); if (h < 0.55) _c.setRGB(1.05, 0.82, 0.55); else if (h < 0.85) _c.setRGB(0.62, 0.78, 1.1); else _c.setRGB(1.15, 0.6, 0.28); }
-    people.setColorAt(k, _c.multiplyScalar(wk.b)); k++;
+    people.setMatrixAt(k, person(_v, Math.sign(wk.v), 0.95 * Math.sqrt(a), w * 7 * Math.abs(wk.v) + wk.s0 * 3, 0));
+    { const h = hash1(wk.s0 * 3.7); if (h < 0.6) _c.setRGB(0.92, 0.92, 0.95); else if (h < 0.8) _c.setRGB(0.95, 0.78, 0.55); else _c.setRGB(0.62, 0.74, 0.95); }
+    people.setColorAt(k, _c); k++;
   }
   for (const f of followers) {
     const a = sstep(f.J, f.J + 0.8, t) * cr * (t > 10.4 ? 1 : 0);
@@ -943,10 +967,10 @@ function setPeople(t, w) {
     SP.poly.at(s, _p); SP.poly.dir(s, _v);
     const merge = 1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t));
     const lat = f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob);
-    _p.x += -_v.z * lat; _p.z += _v.x * lat; _p.y = 0.34;
-    { const spd = Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10); people.setMatrixAt(k, streak(_v, 1, 0.036 * Math.sqrt(a * fadeEnd), 2.8 + Math.min(5, spd * 0.9))); }
-    { const h = hash1(f.wob * 7.1); if (h < 0.6) _c.setRGB(1.25, 0.95, 0.6); else if (h < 0.85) _c.setRGB(0.75, 0.9, 1.25); else _c.setRGB(1.35, 0.72, 0.32); }
-    people.setColorAt(k, _c.multiplyScalar(f.b)); k++;
+    _p.x += -_v.z * lat; _p.z += _v.x * lat; _p.y = 0.03;
+    { const spd = Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10); people.setMatrixAt(k, person(_v, 1, 0.95 * Math.sqrt(a * fadeEnd), sparkS(tt) * 4.2 + f.wob, Math.min(1, spd / 4))); }
+    { const h = hash1(f.wob * 7.1); if (h < 0.6) _c.setRGB(0.95, 0.93, 0.92); else if (h < 0.82) _c.setRGB(0.98, 0.8, 0.55); else _c.setRGB(0.65, 0.76, 0.98); }
+    people.setColorAt(k, _c); k++;
   }
   for (const st of streams) {
     const a = sstep(T_IGNITE + 0.2, T_IGNITE + 1.2, t) * fadeEnd * cr;
@@ -954,9 +978,9 @@ function setPeople(t, w) {
     const [sx, sz] = ARMS[st.arm]; const L = 29.5;
     const u = 39.5 - (((st.s0 + st.v * Math.max(0, t - T_IGNITE)) % L) + L) % L;   // от края к центру
     const fade = sstep(10.2, 13, u) * sstep(39.5, 36.5, u);
-    _p.set(sx * R2 * u, 0.3, sz * R2 * u); _p.x += -sz * R2 * st.lat; _p.z += sx * R2 * st.lat;
-    { _v.set(-sx * R2, 0, -sz * R2); people.setMatrixAt(k, streak(_v, 1, 0.06 * Math.sqrt(a * fade), 4.0)); }
-    people.setColorAt(k, _c.setRGB(2.2, 2.0, 1.7).multiplyScalar(st.b)); k++;
+    _p.set(sx * R2 * u, 0.03, sz * R2 * u); _p.x += -sz * R2 * st.lat; _p.z += sx * R2 * st.lat;
+    { _v.set(-sx * R2, 0, -sz * R2); people.setMatrixAt(k, person(_v, 1, 0.95 * Math.sqrt(a * fade), u * 9 + st.lat * 7, 0.3)); }
+    people.setColorAt(k, _c.setRGB(0.95, 0.9, 0.84)); k++;
   }
   people.instanceMatrix.needsUpdate = true; if (people.instanceColor) people.instanceColor.needsUpdate = true;
 }
@@ -1238,12 +1262,13 @@ const rig3 = keyed([
   kf(6.3, at(O, E, 28.5, PSIDE, -3.5, 17.5), [E.x * 9 + PSIDE.x * -2, 0.8, E.z * 9 + PSIDE.z * -2], 38, 0.008),
   kf(7.6, at(O, E, 25.5, PSIDE, -5.5, 21.5), [E.x * 9 + PSIDE.x * -1, 1.0, E.z * 9 + PSIDE.z * -1], 35, 0.007),
 ]);
-const rig4base = keyed([kf(7.2, at(O, E, 25.8, PSIDE, -5.3, 21.0), [0, 0, 0], 35), kf(8.1, at(O, E, 19.5, PSIDE, -1.0, 7.0), [0, 0, 0], 35)]);
+const rig4base = keyed([kf(7.2, at(O, E, 25.8, PSIDE, -5.3, 21.0), [0, 0, 0], 35), kf(7.7, at(O, E, 24.5, PSIDE, -4.0, 16.5), [0, 0, 0], 35), kf(8.1, at(O, E, 19.5, PSIDE, -1.0, 7.0), [0, 0, 0], 35)]);
 const rig4 = t => {
   const base = rig4base(t);
   const s = sp(Math.max(t, 7.06)); const ground = new V3(I0.x, 0.8, I0.z);
-  const k = sstep(7.2, 7.55, t), g2 = sstep(7.75, 7.98, t);
-  const look = new V3(E.x * 9, 1.0, E.z * 9).lerp(s.pos.clone().lerp(ground, lerp(0.55, 0.85, g2)), k);   /* между искрой и площадью: видно, куда она упадёт */
+  const k = sstep(7.2, 7.55, t), g2 = sstep(7.72, 7.98, t);
+  const mid = new V3(I0.x * 0.6, 9.5, I0.z * 0.6);   /* кадр держит и небо над павильоном, и площадь: шар входит сверху и бьёт в площадь */
+  const look = new V3(E.x * 9, 1.0, E.z * 9).lerp(mid.lerp(ground, g2), k);
   return { pos: base.pos, look, mm: lerp(35, 28, k), ap: 0.006, roll: 0 };
 };
 const rig5 = t => {
@@ -1264,23 +1289,23 @@ const rig6 = t => {
 const rig7 = t => { const u = s5(12.3, 15.3, t), la = s5(12.95, 13.9, t); return rel(t, lerp(6.0, 5.2, u), lerp(1.85, 1.5, u), lerp(-0.9, -0.5, u) + 0.25 * Math.sin(u * 3), lerp(0.5, 7.5, la), lerp(0.85, 1.4, la), 24, 0.008); };
 const rig8 = t => { const u = s5(15.1, 17.7, t); const s = sp(t); const d = SP.poly.dir(s.s, new V3(), 2.5); const sd = new V3(-d.z, 0, d.x);
   return { pos: s.pos.clone().addScaledVector(sd, -3.7).addScaledVector(d, lerp(2.0, -0.8, u)).add(new V3(0, lerp(1.6, 1.3, u), 0)), look: s.pos.clone().addScaledVector(d, 0.3).add(new V3(0, -0.05, 0)), mm: 45, ap: 0.012, roll: 0 }; };
-const rig9 = t => { const u = s5(17.5, 20.7, t); return rel(t, lerp(8.0, 9.5, u), lerp(5.5, 7.8, u), lerp(-1.6, -1.2, u), 9.5, 0.3, 35, 0.006, THREE.MathUtils.degToRad(-3) * Math.sin(u * Math.PI)); };
+const rig9 = t => { const u = s5(17.5, 20.7, t); return rel(t, lerp(8.0, 9.5, u), lerp(5.5, 7.8, u), lerp(-1.6, -1.2, u), 9.5, 0.3, 35, 0.01, THREE.MathUtils.degToRad(-3) * Math.sin(u * Math.PI)); };
 const rig10 = t => { const u = s5(20.5, 23.3, t); return rel(t, lerp(9.5, 4.8, u), lerp(7.8, 1.6, Math.pow(u, 0.8)), lerp(-1.2, -0.6, u), lerp(9.5, 6, u), lerp(0.3, 1.0, u), lerp(35, 28, u), 0.008); };
 const C1 = new V3(-29, 0, -29), C2 = new V3(29, 0, -29);
-const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(24.2, [-21.6, 8.6, -29.4], [0, 0, 0], 32), kf(25.4, [-21.0, 10.6, -30.1], [0, 0, 0], 35), kf(27.3, [-19.2, 12.4, -30.0], [0, 0, 0], 35)]);
-const rig11 = t => { const k = rig11k(t); const s = sp(t); k.look = s.pos.clone().add(new V3(0, 0.5, 0)); k.ap = 0.008; k.roll = THREE.MathUtils.degToRad(-8) * Math.sin(s5(23.1, 27.3, t) * Math.PI); return k; };
-const rig12k = keyed([kf(27.1, [-19.3, 12.3, -30.0], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
-const rig12 = t => { const k = rig12k(t); const s = sp(t); const u = sstep(27.1, 31.8, t); k.look = s.pos.clone().lerp(new V3(8, 0, -16), u * 0.55); k.ap = 0.004; return k; };
+const rig11k = keyed([kf(23.1, [-24.6, 1.8, -26.9], [0, 0, 0], 30), kf(24.2, [-27.4, 19, -28.7], [0, 0, 0], 32), kf(25.4, [-28.2, 27, -29.0], [0, 0, 0], 35), kf(27.3, [-21.5, 16, -29.6], [0, 0, 0], 35)]);   /* почти отвесно над минаретом: искру не закрывает ствол */
+const rig11 = t => { const k = rig11k(t); const s = sp(t); k.look = s.pos.clone().add(new V3(0, 0.5, 0)); k.ap = 0.008; k.up = UPY.clone().lerp(new V3(1, 0, 0), s5(23.5, 24.3, t) * (1 - s5(26.4, 27.2, t))).normalize(); k.roll = THREE.MathUtils.degToRad(-8) * Math.sin(s5(23.1, 27.3, t) * Math.PI); return k; };
+const rig12k = keyed([kf(27.1, [-21.5, 16, -29.6], [0, 0, 0], 35), kf(29.2, [-14, 24, -12], [0, 0, 0], 33), kf(31.8, [-6, 40, 20], [0, 0, 0], 32)]);
+const rig12 = t => { const k = rig12k(t); const s = sp(t); const u = sstep(27.1, 31.8, t); k.look = s.pos.clone().lerp(new V3(8, 0, -16), u * 0.05); k.ap = 0.012; return k; };   /* общий план: сильная глубина резкости, как у снимка макета */
 const rig13 = t => {
   const s = sp(t); const target = s.pos.clone().add(new V3(-6.5, 5.0, -0.8)); const u = s5(31.6, 34.8, t);
-  return { pos: new V3(-6, 40, 20).lerp(target, u), look: s.pos.clone().lerp(new V3(8, 0, -16), 0.55 * (1 - u)), mm: lerp(32, 45, u), ap: lerp(0.004, 0.009, u), roll: 0 };
+  return { pos: new V3(-6, 40, 20).lerp(target, u), look: s.pos.clone().lerp(new V3(8, 0, -16), 0.55 * (1 - u)), mm: lerp(32, 45, u), ap: lerp(0.012, 0.01, u), roll: 0 };
 };
 const rig14 = t => { const u = s5(34.6, 37.48, t); const s = sp(t); const d = SP.poly.dir(s.s, new V3(), 2.5); const sd = new V3(-d.z, 0, d.x);
   const up = s5(35.6, 37.48, t);   // сзади и сверху над потоком людей, затем взлёт к обелиску
   const pos = s.pos.clone().addScaledVector(d, -lerp(6.5, 5.2, u)).addScaledVector(sd, -lerp(2.0, 1.4, u)).add(new V3(0, lerp(5.0, 11.0, up), 0));
   return { pos, look: s.pos.clone().addScaledVector(d, lerp(2.2, 3.2, u)).add(new V3(0, 0.3, 0)), mm: lerp(40, 35, up), ap: 0.009, roll: 0 }; };
 const rig15 = t => { const u = s5(37.0, 39.8, t); const s = sp(t);
-  return { pos: C2.clone().add(new V3(lerp(-5, -7, u), lerp(19, 21, u), lerp(-6, -8, u))), look: C2.clone().lerp(s.pos, 0.5).add(new V3(0, 0.5, 0)), mm: 35, ap: 0.006, roll: 0 }; };
+  return { pos: C2.clone().add(new V3(lerp(-5, -7, u), lerp(19, 21, u), lerp(-6, -8, u))), look: C2.clone().lerp(s.pos, 0.5).add(new V3(0, 0.5, 0)), mm: 35, ap: 0.012, roll: 0 }; };
 const rig16 = t => { const u = s5(39.6, 44.2, t); const r = rel(t, lerp(7.5, 5.6, u), lerp(5.0, 2.4, u), lerp(0.4, 0.1, u), 6, 0.8, lerp(30, 28, u), 0.008); r.look.lerp(new V3(0, 3, 0), 0.35 * u); return r; };
 const rig17k = keyed([
   kf(44.0, [9.6, 3.4, -11.8], [0, 2.5, 0], 28),
@@ -1289,21 +1314,22 @@ const rig17k = keyed([
   kf(47.3, [E.x * 15.2, 9.0, E.z * 15.2], [E.x * 4.8, 4.6, E.z * 4.8], 28),
   kf(47.8, [E.x * 15.6, 8.0, E.z * 15.6], [E.x * 4.5, 5.0, E.z * 4.5], 28),
 ]);
-const rig17 = t => { const k = rig17k(t); const s = sp(t); const u = sstep(43.9, 44.3, t) * (1 - sstep(46.9, 47.5, t)); k.look.lerp(s.pos, 0.75 * u); k.ap = 0.006; return k; };
+const rig17 = t => { const k = rig17k(t); const s = sp(t); const u = sstep(43.9, 44.3, t) * (1 - sstep(46.9, 47.5, t)); k.look.lerp(s.pos, 0.75 * u); k.ap = 0.01; return k; };
 const rig18 = t => { const u = s5(47.5, 48.3, t); const a = THREE.MathUtils.degToRad(-135);
   return { pos: new V3(Math.cos(a) * lerp(15.6, 16.0, u), 8.0, Math.sin(a) * lerp(15.6, 16.0, u)), look: new V3(E.x * 4.5, 5.0, E.z * 4.5), mm: 28, ap: 0.008, roll: 0 }; };   /* шире: во вспышке в кадре и дверь, и купол */
 const rig19k = keyed([
   kf(48.1, [E.x * 16.0, 8.2, E.z * 16.0], [E.x * 4.5, 5.0, E.z * 4.5], 28, 0.008),
-  kf(49.2, [E.x * 22, 13, E.z * 22], [0, 2.5, 0], 44, 0.006),
-  kf(50.4, [E.x * 25, 31, E.z * 25 + 3], [0, 0.5, 2], 42, 0.004),
-  kf(51.6, [E.x * 26, 47, E.z * 26 + 6], [0, 0, 4], 40, 0.003),
-  kf(52.5, [-5, 185, 44], [0, 0, 48], 40, 0.001),
-  kf(53.3, [0, 406.8, 88], [0, 0, 88], 40, 0.0005),
+  kf(49.2, [E.x * 22, 13, E.z * 22], [0, 2.5, 0], 44, 0.009),
+  kf(50.4, [E.x * 25, 31, E.z * 25 + 3], [0, 0.5, 2], 42, 0.008),
+  kf(51.6, [E.x * 26, 47, E.z * 26 + 6], [0, 0, 4], 40, 0.006),
+  kf(52.5, [-3, 115, 8], [0, 0, 9], 40, 0.003),   /* ниже и по центру: видно, как дома уходят в доску */
+  kf(53.4, [0, 240, 26], [0, 0, 28], 40, 0.001),
+  kf(54.1, [0, 406.8, 88], [0, 0, 88], 40, 0.0005),
 ]);
 const rig19 = t => { const k = rig19k(t); k.up = UPY.clone().lerp(new V3(0, 0, -1), s5(49.6, 52.6, t)).normalize(); return k; };
 const rig20 = t => { const u = sstep(53.1, 60, t); return { pos: new V3(0, 406.8 * (1 - 0.035 * u), 88), look: new V3(0, 0, 88), mm: 40, ap: 0.0005, roll: THREE.MathUtils.degToRad(0.7 * u), up: new V3(0, 0, -1) }; };
 const RIGS = [[0, 2.6, rig1], [2.4, 5.3, rig2], [5.0, 7.6, rig3], [7.2, 8.1, rig4], [7.95, 9.33, rig5], [9.13, 13.2, rig6], [12.3, 15.3, rig7], [15.1, 17.7, rig8], [17.5, 20.7, rig9], [20.5, 23.18, rig10],
-  [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.48, rig14], [37.28, 39.8, rig15], [39.6, 44.4, rig16], [44.2, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 53.3, rig19], [53.1, 61, rig20]];
+  [22.98, 27.3, rig11], [27.1, 31.8, rig12], [31.6, 34.8, rig13], [34.6, 37.86, rig14], [36.9, 40.6, rig15], [39.4, 44.4, rig16], [44.2, 47.8, rig17], [47.5, 48.3, rig18], [48.1, 54.1, rig19], [53.9, 61, rig20]];
 function camAt(t) {
   let a = -1, b = -1;
   for (let i = 0; i < RIGS.length; i++) if (t >= RIGS[i][0] && t <= RIGS[i][1]) { if (a < 0) a = i; else { b = i; break; } }
@@ -1362,10 +1388,10 @@ function setupTexts() {
   new Txt({ name: 'Вывеска «ОТКРЫТО»', text: 'ОТКРЫТО', t0: -2, t1: 999, stagger: 0, letterIn: 0.01, emit: 2.4, sideEmit: 0.55, color: 0xff9a36, depth: 0.1,
     place: (tx) => { const sc = 3.4 / Math.max(tx.width * tx.st.size, 0.001); tx.group.scale.setScalar(sc); tx.group.position.copy(SIGN_POS).addScaledVector(E, 0.14); tx.group.rotation.set(0, Math.atan2(E.x, E.z), 0); },
     ignite: neonFn });
-  new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.7, t1: 5.3, place: placeCam(4.0, 9, -0.36, 0.6), emit: 1.6 });
-  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, place: placeCam(6.3, 12, -0.42, 0.66), emit: 1.6 });
-  new Txt({ name: 'Надпись: talab', text: 'talab', font: 'Inter Black', t0: 10.25, t1: 12.25, place: placeCam(11.5, 5.2, 0.56, 0.4), emit: 1.9 });
-  new Txt({ name: 'Надпись: перевод', text: 'по-узбекски — «{спрос}»', t0: 10.6, t1: 12.25, place: placeCam(11.5, 5.2, 0.39, 0.6), emit: 1.6 });
+  new Txt({ name: 'Надпись: ваш бизнес открыт', text: 'Ваш бизнес\nоткрыт', t0: 2.7, t1: 5.3, follow: { rel: 0.5, maxDist: 9, sy: -0.12, frac: 0.6 }, emit: 1.6 });
+  new Txt({ name: 'Надпись: клиенты мимо', text: '…но клиенты\nпроходят мимо?', t0: 5.35, t1: 7.4, follow: { rel: 0.5, maxDist: 12, sy: 0.42, frac: 0.66 }, emit: 1.6 });
+  new Txt({ name: 'Надпись: talab', text: 'talab', font: 'Inter Black', t0: 10.25, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.52, frac: 0.42 }, emit: 1.9 });
+  new Txt({ name: 'Надпись: перевод', text: 'по-узбекски — «{спрос}»', t0: 10.6, t1: 12.25, follow: { rel: 0.5, maxDist: 6, sy: 0.37, frac: 0.6 }, emit: 1.6 });
   new Txt({ name: 'Надпись: мы создаём спрос', text: 'Мы создаём {спрос}\nна ваш бизнес', t0: 29.6, t1: 34.2, follow: { rel: 0.5, maxDist: 30, sy: 0.42, frac: 0.8 }, emit: 1.7 });
   new Txt({ name: 'Надпись: поток клиентов', text: 'Поток клиентов —\nк вам', t0: 39.7, t1: 43.6, follow: { rel: 0.5, maxDist: 15, sy: 0.42, frac: 0.74 }, emit: 1.7 });
   new Txt({ name: 'Надпись: центр спроса', text: 'Ваш бизнес —\nв центре {спроса}', t0: 49.2, t1: 51.95, follow: { rel: 0.5, maxDist: 34, sy: 0.45, frac: 0.8 }, emit: 1.8 });
@@ -1409,6 +1435,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   hemi.intensity = lerp(lerp(lerp(0.2, 0.3, dawn), 0.55, fin), 0.22, fin2);
   scene.environmentIntensity = lerp(lerp(lerp(0.26, 0.4, dawn), 0.75, fin), 0.1, fin2);
   scene.fog.density = 0.011 * S.haze * (1 - sstep(48.5, 53.2, t));
+  { const st = 1 - sstep(51.8, 53.2, t); hazeMat.uniforms.uI.value = st * S.haze; for (const sp of studioLights) sp.visible = st > 0.01, sp.material.opacity = st; }
   U.uWin.value = S.windows * (1 - 0.65 * (sstep(47.55, 47.7, t) * (1 - sstep(47.95, 48.05, t))));
   U.uLogo.value = s5(52.9, 54.6, t) * Math.min(1, S.logo);
   U.uGrid.value = lerp(0.0, 1.0, sstep(53, 55, t));   // сетка стола только в финальной карточке
@@ -1433,6 +1460,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   { const open = s5(47.48, 47.72, t) + 0.04 * Math.sin(Math.max(0, t - 47.72) * 18) * Math.exp(-Math.max(0, t - 47.72) * 6) * (t > 47.72 ? 1 : 0);
     doors.forEach((d, i) => { const o0 = i * 0.06, te = 47.72 + o0 + i * 0.05; const oi = s5(47.48 + o0, te, t) + (0.04 + 0.025 * i) * Math.sin(Math.max(0, t - te) * (18 - 5 * i)) * Math.exp(-Math.max(0, t - te) * (6 - 1.5 * i)) * (t > te ? 1 : 0); d.pivot.rotation.y = d.sd * -(1.25 - 0.07 * i) * oi; });   /* створки открываются не в такт друг другу */ doorGlow.material.opacity = sat(open * 1.2) * (1 - 0.0 * ig); doorGlow.material.color.setRGB(1.5, 1.2, 1.0).multiplyScalar(1 + ig * 0.6); }
   pavLight.intensity = ig * (160 + 500 * Math.exp(-igT * 3)) * S.ignite;
+  for (const dp of doorPeople) { const k2 = s5(dp.t0, dp.t0 + 0.7, t); dp.m.visible = t > dp.t0; dp.m.position.x = lerp(Math.sign(dp.x || 1) * 1.45, dp.x, k2); dp.m.position.y = 0.03 * Math.abs(Math.sin((t - dp.t0) * 14)) * (1 - k2); }   /* входят в проём из-за косяков */
   shaftU.uI.value = ig * (1.3 + 2.6 * Math.exp(-igT * 2.0)) * (1 - s5(51.4, 52.9, t)) * S.ignite * S.haze;
   entryLight.position.set(E.x * 7.4, 1.6, E.z * 7.4); entryLight.intensity = ig * 40 * S.ignite;
   xMat.uniforms.uWave.value = ig * (8 + igT * 70); xMat.uniforms.uGain.value = ig * lerp(0.85, 1.0, fin) * Math.min(1, S.ignite); xMat.uniforms.uFin.value = s5(53.0, 54.4, t);
@@ -1449,7 +1477,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   setTrail(t, camera.position);
   dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uNeonP.value.copy(SIGN_POS); dustMat.uniforms.uNeonI.value = Math.min(1.2, neonFn(t) * 0.5) * (t < 47.5 ? 1 : 0); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
   dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = RH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-  { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 6.0) * s.vis); }
+  { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.36, 1.3, 9.5) * s.vis); }
   // тени: окно вокруг точки фокуса
   const fc = cam.focus; const span = clamp(cam.fd * 0.9, 14, 140);
   key.target.position.copy(fc); key.position.copy(fc).addScaledVector(ldir, 260);
@@ -1475,7 +1503,7 @@ function renderFrame(n) {
   for (let i = bl.length - 2; i >= 0; i--) { mUp.uniforms.tLow.value = (i === bl.length - 2 ? bl[i + 1].d : bl[i + 1].u).texture; mUp.uniforms.tCur.value = bl[i].d.texture; mUp.uniforms.uTex.value.set(1 / bl[i + 1].w, 1 / bl[i + 1].h); pass(mUp, bl[i].u); }
   const t = n / FPS;
   mFinal.uniforms.uExp.value = S.exposure * lerp(1.0, 1.05, sstep(52.6, 54.8, t));
-  mFinal.uniforms.uBloom.value = 0.11 * S.bloom * (1 - 0.8 * s5(53.0, 54.4, t)); mFinal.uniforms.uStreak.value = 0.8 * S.flare * (1 - s5(52.6, 53.6, t)); mFinal.uniforms.uVig.value = 0.24 * S.vignette; mFinal.uniforms.uGrain.value = 0.032 * S.grain; mFinal.uniforms.uSeed.value = (n % 97) + 0.37;
+  mFinal.uniforms.uBloom.value = 0.11 * S.bloom * (1 - 0.8 * s5(53.0, 54.4, t)); mFinal.uniforms.uStreak.value = 0.4 * S.flare * (1 - s5(52.6, 53.6, t)); mFinal.uniforms.uVig.value = 0.24 * S.vignette; mFinal.uniforms.uGrain.value = 0.032 * S.grain; mFinal.uniforms.uSeed.value = (n % 97) + 0.37;
   pass(mFinal, null);
 }
 function aimCamera(n) { setTime(n / FPS, 0, 1, false); }
@@ -1530,7 +1558,7 @@ async function init() {
   window.vizaviScene = {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
-    audio: window.__AUDIO || [], saveQuality: 24,
+    audio: window.__AUDIO || [], saveQuality: 32,
     debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT,
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value },
