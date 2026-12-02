@@ -795,8 +795,20 @@ for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * Math.PI * 2; if (Math.
   for (let t = -22.5; t <= 22.5; t += 3.6) for (const o of [-1, 1]) { const off = o * (BLV_HALF + 0.3); add(t, 29 + off, 2.0); add(-29 + off, t, 2.0); add(29 + off, t, 2.0); }
   for (let i = 0; i < 16; i++) { const a = (i + 0.5) / 16 * Math.PI * 2; if (Math.abs(Math.sin(2 * a)) > 0.93) continue; add(Math.cos(a) * 16.05, Math.sin(a) * 16.05, 2.1); }   // внешний край кольца
   for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + Math.PI / 12; add(Math.cos(a) * 12.08, Math.sin(a) * 12.08, 1.7); }   // пешеходное кольцо у площади
-  for (const al of ALLEY) for (let t = al.a + 0.6, k = 0; t <= al.b - 0.6; t += 3.0, k++) { const [x, z] = onAlley(al, t, (k % 2 ? 1 : -1) * 1.02); add(x, z, 1.45); } }
-lamps.forEach((l, i) => { l.lit = l.plaza ? T_IGNITE + 0.12 + i * 0.004 : litTime(l.x, l.z, 14, 8); l.cold = hash1(i * 9.1) < 0.6; l.sinkT = sinkT(l.x, l.z, i + 500); });
+  for (const al of ALLEY) for (let t = al.a + 0.6, k = 0; t <= al.b - 0.6; t += 3.0, k++) { const [x, z] = onAlley(al, t, (k % 2 ? 1 : -1) * 1.02); add(x, z, 1.45); }
+  // Фонари проспектов и северного бульвара ставятся по оси своей дороги, а у развязок проспект и бульвар сливаются:
+  // такой фонарь оказывался на асфальте соседней дороги (у первого круга — посреди неё, у второго — на кромке).
+  // Посреди дороги (глубже 0,3) — не рисуем; у кромки — переносим на тротуар, как соседей (0,25 от края).
+  // Номер и порядок фонарей не меняются: от номера зависят цвет и время зажигания остальных.
+  for (const l of lamps) { if (l.plaza) continue; let sd = roadSD(l.x, l.z); if (sd >= 0.2) continue;
+    if (sd < -0.3) { l.drop = true; continue; }
+    l.ox = l.x; l.oz = l.z;   // время зажигания и ухода в доску — как было: переносим только сам столб
+    for (let it = 0; it < 12 && sd < 0.25; it++) { const e = 0.02, gx = roadSD(l.x + e, l.z) - roadSD(l.x - e, l.z), gz = roadSD(l.x, l.z + e) - roadSD(l.x, l.z - e), g = Math.hypot(gx, gz) || 1, st = 0.26 - sd;
+      l.x += gx / g * st; l.z += gz / g * st; sd = roadSD(l.x, l.z); }
+    if (sd < 0.2 || inBld(l.x, l.z) || trees.some(t => !t.hide && Math.hypot(t.x - l.x, t.z - l.z) < 0.5)) l.drop = true; }
+  // на углу уже стоит фонарь соседней дороги: перенесённый встал бы с ним вплотную (два столба рядом) — не рисуем
+  for (const l of lamps) if (l.ox !== undefined && !l.drop && lamps.some(m => m !== l && !m.drop && Math.hypot(m.x - l.x, m.z - l.z) < 1.2)) l.drop = true; }
+lamps.forEach((l, i) => { const x = l.ox ?? l.x, z = l.oz ?? l.z; l.lit = l.plaza ? T_IGNITE + 0.12 + i * 0.004 : litTime(x, z, 14, 8); l.cold = hash1(i * 9.1) < 0.6; l.sinkT = sinkT(x, z, i + 500); });
 log('lamps', lamps.length);
 const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x222833, roughness: 0.4, metalness: 1 });
 const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.03, 0.045, 1, 6), lampPostMat, lamps.length);
@@ -812,6 +824,7 @@ const LAMP_WARM = new THREE.Color(7.5, 4.6, 2.2), PLAZA_WARM = new THREE.Color(9
 function setLamps(t) {
   const cpos = camAt(t).pos;   // шар фонаря у самого объектива не выбивает кадр белым пятном
   lamps.forEach((l, i) => {
+    if (l.drop) { posts.setMatrixAt(i, ZERO_M); heads.setMatrixAt(i, ZERO_M); pools.setMatrixAt(i, ZERO_M); return; }   // стоял посреди дороги: не рисуем
     const sk = (l.h + 0.4) * s5(l.sinkT, l.sinkT + 0.7, t);
     _q.identity(); _p.set(l.x, l.h / 2 - sk, l.z); _s.set(1, l.h, 1); posts.setMatrixAt(i, _m.compose(_p, _q, _s));
     const nearCam = sstep(1.2, 5.0, Math.hypot(l.x - cpos.x, l.h + 0.08 - cpos.y, l.z - cpos.z));
@@ -1301,7 +1314,7 @@ const chDirH = s => 0.6 + 2.4 * (1 - sstep(2, 7, Math.abs(s - SP.S.plazaIn)));  
 const CH_OBS = (() => {
   const obs = [], out = [], p = new V3(), d = new V3(), DS = 0.25, n = Math.floor(SP.poly.L / DS), P = new Float32Array((n + 1) * 2);
   for (const tr of trees) if (!tr.hide) obs.push([tr.x, tr.z, tr.r + 0.14]);
-  for (const l of lamps) obs.push([l.x, l.z, 0.2]);
+  for (const l of lamps) if (!l.drop) obs.push([l.x, l.z, 0.2]);
   for (const a of BENCH_A) for (const o of [-0.45, 0, 0.45]) obs.push([Math.cos(a) * 8.35 - Math.sin(a) * o, Math.sin(a) * 8.35 + Math.cos(a) * o, 0.42]);
   for (let i = 0; i <= n; i++) { SP.poly.at(i * DS, p); P[2 * i] = p.x; P[2 * i + 1] = p.z; }
   const dist = (s, ox, oz) => { SP.poly.at(s, p); return Math.hypot(p.x - ox, p.z - oz); };
@@ -1316,7 +1329,7 @@ const CH_OBS = (() => {
 })();
 const CH_GRID = (() => { const g = new Map(), add = (x, z, R) => { const k = Math.floor(x) * 1000 + Math.floor(z); (g.get(k) || g.set(k, []).get(k)).push([x, z, R]); };   // те же препятствия по клеткам 1×1
   for (const tr of trees) if (!tr.hide) add(tr.x, tr.z, tr.r + 0.1);
-  for (const l of lamps) add(l.x, l.z, 0.16);
+  for (const l of lamps) if (!l.drop) add(l.x, l.z, 0.16);
   for (const a of BENCH_A) for (const o of [-0.45, 0, 0.45]) add(Math.cos(a) * 8.35 - Math.sin(a) * o, Math.sin(a) * 8.35 + Math.cos(a) * o, 0.36);
   return g; })();
 function chaseOffObs(p) {   // последняя страховка: отталкивание от искры не задвигает человека в дерево, фонарь или скамейку
