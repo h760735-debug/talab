@@ -93,7 +93,9 @@ const rtAcc = new THREE.WebGLRenderTarget(RW, RH, rtOpt);
 const bl = []; { let w = RW >> 1, h = RH >> 1; for (let i = 0; i < 6; i++) { bl.push({ d: new THREE.WebGLRenderTarget(w, h, rtOpt), u: new THREE.WebGLRenderTarget(w, h, rtOpt), w, h }); w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); } }
 const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const postMat = (fs, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, ...extra });
-const mAcc = postMat(`uniform sampler2D tSrc; uniform float uW; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(tSrc, vUv).rgb * uW, 1.); }`,
+const mAcc = postMat(`uniform sampler2D tSrc; uniform float uW; varying vec2 vUv;
+  void main(){ vec3 s = texture2D(tSrc, vUv).rgb;   /* блик сверх предела half-float на видеокарте даёт Inf/NaN — цветное пятно; гасим здесь */
+    s = vec3(isnan(s.r) ? 0. : s.r, isnan(s.g) ? 0. : s.g, isnan(s.b) ? 0. : s.b); gl_FragColor = vec4(clamp(s, 0., 3e4) * uW, 1.); }`,
   { tSrc: { value: null }, uW: { value: 1 } },
   { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
 const mPre = postMat(`uniform sampler2D tSrc; uniform vec2 uTex; uniform float uTh, uKnee; varying vec2 vUv;
@@ -125,7 +127,7 @@ const mFinal = postMat(`uniform sampler2D tAcc, tBloom, tStreak; uniform float u
       float n1 = sin(px.y*.043 - uHT*11. + sin(px.x*.031 + uHT*2.7)*1.9) + .5*sin(px.y*.091 - uHT*17. + px.x*.02);
       float n2 = sin(px.x*.047 + uHT*8.3 + sin(px.y*.027 - uHT*3.1)*1.6);
       uv += vec2(n1 * .0022, n2 * .0016) * m * clamp(r * 9., .6, 1.25); }
-    vec3 c = texture2D(tAcc, uv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+    vec3 c = clamp(texture2D(tAcc, uv).rgb + texture2D(tBloom, vUv).rgb * uBloom, 0., 6e4);
     { vec3 st = vec3(0.); float ws = 0.;   // анаморфный блик объектива: горизонтальная полоса только от самых ярких источников
       for (int i = -24; i <= 24; i++) { float x = float(i) / 24.; float w = exp(-abs(x) * 3.2); st += max(texture2D(tStreak, vec2(vUv.x + x * .34, vUv.y)).rgb - 2.0, 0.) * w; ws += w; }
       c += st / ws * vec3(.75, .85, 1.) * uStreak; }
@@ -174,6 +176,7 @@ const U = {
   uTime: { value: 0 }, uWin: { value: 1 }, uWarm: { value: new THREE.Color(1.0, 0.58, 0.26) }, uLogo: { value: 0 },
   uTL: { value: C.brandTL }, uBR: { value: C.brandBR }, uSide: { value: C.brandSide }, uGrid: { value: 0.25 },
   uPavGlow: { value: 0 }, uDim: { value: 1 },
+  uSparkP: { value: new THREE.Vector3(0, -100, 0) }, uSparkI: { value: 0 },   // где искра и как ярко светит: листва рядом с ней тёплая
 };
 
 function makeEnv() {
@@ -215,7 +218,11 @@ boardMat.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, { uLogo: U.uLogo, uTL: U.uTL, uBR: U.uBR, uSide: U.uSide, uTime: U.uTime });
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
     uniform float uLogo; uniform vec3 uTL, uBR, uSide; float gTrack = 0., gDust = 0.;
-    vec3 brandGrad(vec2 xz){ float t = clamp((xz.x + xz.y)/141.4*0.5 + 0.5, 0., 1.); return mix(mix(uTL, uSide, smoothstep(0., .5, t)), uBR, smoothstep(.5, 1., t)); }`)
+    vec3 brandGrad(vec2 xz){ float t = clamp((xz.x + xz.y)/141.4*0.5 + 0.5, 0., 1.); return mix(mix(uTL, uSide, smoothstep(0., .5, t)), uBR, smoothstep(.5, 1., t)); }
+    // разметка со сглаженным краем шириной в пиксель: без «лесенки» и рваных полос; вдали полосы сливаются в ровный тон
+    float aaIn(float x, float h){ float w = fwidth(x) * .7 + 1e-5; return 1. - smoothstep(h - w, h + w, abs(x)); }
+    float aaStr(float y){ float w = fwidth(y) + 1e-5; float s = smoothstep(.25 - w, .25 + w, abs(fract(y) - .5)); return mix(s, .5, smoothstep(.15, .45, w)); }
+    float aaDash(float y, float on0){ float w = fwidth(y) + 1e-5, c = (on0 + 1.) * .5, h = (1. - on0) * .5; float d = abs(fract(y - c + .5) - .5); return mix(1. - smoothstep(h - w, h + w, d), 1. - on0, smoothstep(.15, .45, w)); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
     { vec2 w = vWP.xz; float paint = 0., r = length(w);   // разметка только на главных дорогах: проспекты, бульвары, кольцо, развязки
       float c1 = length(w - vec2(-29., -29.)), c2 = length(w - vec2(29., -29.)), c3 = length(w - vec2(29., 29.)), c4 = length(w - vec2(-29., 29.));
@@ -228,31 +235,31 @@ boardMat.onBeforeCompile = sh => {
       float zm = 0., zb = 0.;
       for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float us = (w.x + sg*w.y)*.70710678, u = abs(us);
         float on = step(15.9, r) * step(r, 35.8);
-        paint += on * step(abs(lat), .045) * step(.45, fract(us/1.1));
-        paint += on * step(abs(abs(lat) - 2.3), .028);
-        zb += (step(abs(u - 16.6), .45) + step(abs(u - 31.5), .45)) * step(abs(lat), 2.21) * step(.25, abs(fract(lat/.34) - .5));   // у кольца и перед развязкой
-        zm = max(zm, step(abs(lat), 2.6) * (step(abs(u - 16.6), .6) + step(abs(u - 31.5), .6))); }
-      paint += inN * (step(nB, .03) + step(abs(nB - .09), .03)) ;                                       // двойная сплошная северного бульвара
-      paint += inN * step(abs(nB - 1.8), .035) * step(.45, fract(w.x/1.1)) + inN * step(abs(nB - 3.45), .03);
-      paint += inN * step(sB, .045) * step(.45, fract(w.x/1.1)) + inN * step(abs(sB - 2.27), .03);
-      paint += inW * step(wB, .045) * step(.45, fract(w.y/1.1)) + inW * step(abs(wB - 2.27), .03);
-      { float zx = step(abs(abs(w.x) - 19.5), .45), zy = step(abs(abs(w.y) - 19.5), .45);   // зебры бульваров — дальше от развязок, где к ним примыкают проспекты
-        zb += zx * (step(abs(w.y + 29.), 3.23) * step(.25, abs(fract((w.y + 29.)/.34) - .5)) + step(abs(w.y - 29.), 2.21) * step(.25, abs(fract((w.y - 29.)/.34) - .5)));
-        zb += zy * step(wB, 2.21) * step(.25, abs(fract((abs(w.x) - 29.)/.34) - .5));
-        zm = max(zm, step(abs(abs(w.x) - 19.5), .6) * max(step(nB, 3.7), step(sB, 2.5)));
-        zm = max(zm, step(abs(abs(w.y) - 19.5), .6) * step(wB, 2.5)); }
+        paint += on * aaIn(lat, .045) * aaDash(us/1.1, .45);
+        paint += on * aaIn(abs(lat) - 2.3, .028);
+        zb += (aaIn(u - 16.6, .45) + aaIn(u - 31.5, .45)) * aaIn(lat, 2.21) * aaStr(lat/.34);   // у кольца и перед развязкой
+        zm = max(zm, aaIn(lat, 2.6) * (aaIn(u - 16.6, .6) + aaIn(u - 31.5, .6))); }
+      paint += inN * (aaIn(w.y + 29., .03) + aaIn(nB - .09, .03));                                       // двойная сплошная северного бульвара
+      paint += inN * aaIn(nB - 1.8, .035) * aaDash(w.x/1.1, .45) + inN * aaIn(nB - 3.45, .03);
+      paint += inN * aaIn(w.y - 29., .045) * aaDash(w.x/1.1, .45) + inN * aaIn(sB - 2.27, .03);
+      paint += inW * aaIn(abs(w.x) - 29., .045) * aaDash(w.y/1.1, .45) + inW * aaIn(wB - 2.27, .03);
+      { float zx = aaIn(abs(w.x) - 19.5, .45), zy = aaIn(abs(w.y) - 19.5, .45);   // зебры бульваров — дальше от развязок, где к ним примыкают проспекты
+        zb += zx * (aaIn(w.y + 29., 3.23) * aaStr((w.y + 29.)/.34) + aaIn(w.y - 29., 2.21) * aaStr((w.y - 29.)/.34));
+        zb += zy * aaIn(abs(w.x) - 29., 2.21) * aaStr((abs(w.x) - 29.)/.34);
+        zm = max(zm, aaIn(abs(w.x) - 19.5, .6) * max(step(nB, 3.7), step(sB, 2.5)));
+        zm = max(zm, aaIn(abs(w.y) - 19.5, .6) * step(wB, 2.5)); }
       { float ang = atan(w.y, w.x), ra = step(12.4, r) * step(r, 15.6);   // кольцо вокруг площади
         float mouth = step(aL, 2.6);
-        paint += ra * step(abs(r - 14.), .04) * step(.45, fract(ang * 14. / 1.1));
-        paint += step(abs(r - 12.55), .03) + step(abs(r - 15.45), .03) * (1. - mouth);
+        paint += ra * aaIn(r - 14., .04) * step(.45, fract(ang * 14. / 1.1));
+        paint += aaIn(r - 12.55, .03) + aaIn(r - 15.45, .03) * (1. - mouth);
         float ax = min(abs(w.x), abs(w.y));   // четыре перехода через кольцо к площади: полосы — дуги вдоль кольца, по центру дороги
-        zb += ra * step(ax, .5) * step(abs(r - 14.), 1.53) * step(.25, abs(fract((r - 14.)/.34) - .5));
-        zm = max(zm, step(12.3, r) * step(r, 15.7) * step(ax, .65)); }
+        zb += ra * aaIn(ax, .5) * aaIn(r - 14., 1.53) * aaStr((r - 14.)/.34);
+        zm = max(zm, step(12.3, r) * step(r, 15.7) * aaIn(ax, .65)); }
       paint = paint * (1. - clamp(zm, 0., 1.)) + zb;
       { float ca = 1. - outCap; float rd = cd;   // развязки вокруг памятников: полоса, края; въезды без края
         float nc = max(max(step(aL, 2.6) * step(r, 41.1), step(nB, 3.7) * step(abs(w.x), 29.)), max(step(sB, 2.5) * step(abs(w.x), 29.), step(wB, 2.5) * step(abs(w.y), 29.)));
-        paint += ca * step(abs(rd - 3.3), .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1));
-        paint += step(abs(rd - 1.75), .03) + step(abs(rd - 4.85), .03) * (1. - nc); }
+        paint += ca * aaIn(rd - 3.3, .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1));
+        paint += aaIn(rd - 1.75, .03) + aaIn(rd - 4.85, .03) * (1. - nc); }
       { float tr = 0., du = 0.;   // следы жизни: колеи от шин и пыль у бордюров
         for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = abs((w.x - sg*w.y)*.70710678); float u = (w.x + sg*w.y)*.70710678; float on = step(15.9, r) * step(r, 35.8);
           tr += on * (smoothstep(.17, .0, abs(lat - .62)) + smoothstep(.17, .0, abs(lat - 1.72))) * (.5 + .5*bn(vec2(u*.6, lat*3.)));
@@ -727,6 +734,12 @@ for (let t = -23.4; t <= 23.4; t += 1.8) for (const o of [-1, 1]) { const off = 
     if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.3 + t.r) trees.splice(i, 1); } }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); tr.hide = Math.hypot(tr.x - I0.x, tr.z - I0.z) < 5.3; });   /* у места удара деревья не лезут тёмными пятнами в облёт */
 const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0x0b1610, emissiveIntensity: 1 });   /* тёмная сторона кроны не чёрная */
+treeMat.onBeforeCompile = sh => {   // в свете искры листва тёплая, бурая: зелёный в оранжевом свете давал салатовое пятно, бегущее за куполом
+  withWorldPos(sh); sh.uniforms.uSparkP = U.uSparkP; sh.uniforms.uSparkI = U.uSparkI;
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSparkP; uniform float uSparkI;')
+    .replace('#include <opaque_fragment>', `{ vec3 dq = vWP - uSparkP; float near = exp(-dot(dq, dq) / 40.) * clamp(uSparkI, 0., 1.);
+      float lum = dot(outgoingLight, vec3(.2126, .7152, .0722)); outgoingLight = mix(outgoingLight, lum * vec3(1.2, .8, .52), near * .85); }
+    #include <opaque_fragment>`); };
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 });
 const crownGeo = (() => {   // одна бугристая масса листвы вместо слепленных шаров
   let g = new THREE.IcosahedronGeometry(1, 3); g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g); const p = g.attributes.position, v = new V3();
@@ -735,7 +748,7 @@ const crownGeo = (() => {   // одна бугристая масса листв
     const r = 1 + n; v.multiplyScalar(r); if (v.y < -0.35) v.y = -0.35 + (v.y + 0.35) * 0.55; p.setXYZ(i, v.x * 0.98, v.y * 0.92 + 0.12, v.z * 0.98); }
   g.computeVertexNormals(); g.scale(0.9, 0.9, 0.9); return g; })();
 const crowns = new THREE.InstancedMesh(crownGeo, treeMat, trees.length);
-trees.forEach((tr, i) => crowns.setColorAt(i, new THREE.Color().setHSL(0.24 + hash1(i * 3.3) * 0.07, 0.2 + hash1(i * 1.1) * 0.12, 0.2 + hash1(i * 7.9) * 0.09)));
+trees.forEach((tr, i) => crowns.setColorAt(i, new THREE.Color().setHSL(0.36 + hash1(i * 3.3) * 0.06, 0.28 + hash1(i * 1.1) * 0.12, 0.085 + hash1(i * 7.9) * 0.05)));   /* тёмная сине-зелёная листва: в оранжевом свете искры — оливковая, а не салатовая вспышка */
 const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.022, 0.038, 1, 8), trunkMat, trees.length);
 for (const m of [crowns, trunks]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; scene.add(m); }
 crowns.userData.vz = 'Деревья'; trunks.userData.vz = 'Деревья';
@@ -867,10 +880,20 @@ function pavGlow(mat, k = 1.0) {   // в финале всё внутри кру
 const ganch = pavGlow(new THREE.MeshStandardMaterial({ color: 0xe7e1d6, roughness: 0.86 }));
 const ganchDark = pavGlow(new THREE.MeshStandardMaterial({ color: 0xc8c0b2, roughness: 0.8 }));
 const stoneStep = pavGlow(new THREE.MeshStandardMaterial({ color: 0xa9a49b, roughness: 0.72 }));
-const tileMat = pavGlow(new THREE.MeshPhysicalMaterial({ map: majPortal, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }));
-const bandMat = pavGlow(new THREE.MeshPhysicalMaterial({ map: majBand, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }));
-const ribbonMat = pavGlow(new THREE.MeshPhysicalMaterial({ map: bandTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 }));
-const colBandMat = pavGlow(new THREE.MeshPhysicalMaterial({ map: majCol, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }));
+function sparkNoGreen(mat) {   // бирюза майолики в оранжевом свете искры зеленела — рядом с искрой зелёный не выше красного и синего
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); if (!sh.fragmentShader.includes('varying vec3 vWP;')) withWorldPos(sh);
+    sh.uniforms.uSparkP = U.uSparkP; sh.uniforms.uSparkI = U.uSparkI;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSparkP; uniform float uSparkI;')
+      .replace('#include <opaque_fragment>', `{ vec3 dq = vWP - uSparkP; float near = exp(-dot(dq, dq) / 60.) * clamp(uSparkI, 0., 1.);
+        outgoingLight.g = mix(outgoingLight.g, min(outgoingLight.g, max(outgoingLight.r, outgoingLight.b)), near); }
+      #include <opaque_fragment>`); };
+  return mat;
+}
+const tileMat = sparkNoGreen(pavGlow(new THREE.MeshPhysicalMaterial({ map: majPortal, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 })));
+const bandMat = sparkNoGreen(pavGlow(new THREE.MeshPhysicalMaterial({ map: majBand, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 })));
+const ribbonMat = sparkNoGreen(pavGlow(new THREE.MeshPhysicalMaterial({ map: bandTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 })));
+const colBandMat = sparkNoGreen(pavGlow(new THREE.MeshPhysicalMaterial({ map: majCol, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 })));
 const brass = pavGlow(new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.28, metalness: 1 }), 1.2);
 function archOutline(W, H, w, ys, ya) { // контур портала с вырезом-аркой снизу
   const hw = w / 2, hr = ya - ys, R = (hw * hw + hr * hr) / (2 * hw), s = new THREE.Shape();
@@ -922,7 +945,7 @@ const interiorTex = canvasTex(1024, 256, (x, w, h) => {
   for (let i = 0; i < 26; i++) { const px = r() * w, py = h * 0.62; x.fillStyle = 'rgba(30,12,4,.9)'; x.beginPath(); x.ellipse(px, py, 7, 22, 0, 0, 7); x.fill(); x.beginPath(); x.arc(px, py - 30, 7, 0, 7); x.fill(); }
   for (let i = 0; i < 24; i++) { const px = (i + .5) * w / 24; x.fillStyle = '#fff3cf'; x.beginPath(); x.arc(px, h * 0.14, 5, 0, 7); x.fill(); }
 });
-const glassIn = new THREE.MeshPhysicalMaterial({ color: 0x070b16, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, emissive: 0xffffff, emissiveMap: interiorTex, emissiveIntensity: 0.04 });
+const glassIn = new THREE.MeshPhysicalMaterial({ color: 0x070b16, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0xffffff, emissiveMap: interiorTex, emissiveIntensity: 0.04 });
 pavGlow(glassIn);
 addP(new THREE.Mesh(new THREE.CylinderGeometry(5.42, 5.42, 2.85, 96, 1, true), glassIn), 'витрины').position.y = YP + 1.43;
 addP(new THREE.Mesh(new THREE.CylinderGeometry(5.42, 5.42, 0.2, 96), ganchDark), 'потолок аркады').position.y = YP + 2.95;
@@ -1248,7 +1271,7 @@ vec3 gait(vec3 p, float lb, vec4 wk, float isN) {
   diffuseColor.rgb = partCol;`)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= partCol;'); };
 const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
-const PEOPLE_PAL = [[0.9, 0.9, 0.92], [0.8, 0.77, 0.7], [0.16, 0.22, 0.42], [0.62, 0.14, 0.14], [0.34, 0.42, 0.22], [0.86, 0.6, 0.2], [0.24, 0.24, 0.26], [0.1, 0.1, 0.11], [0.42, 0.58, 0.86], [0.62, 0.3, 0.46]];   // одежда разных цветов: много тёмного, несколько ярких
+const PEOPLE_PAL = [[0.9, 0.9, 0.92], [0.8, 0.77, 0.7], [0.16, 0.22, 0.42], [0.62, 0.14, 0.14], [0.52, 0.34, 0.24], [0.86, 0.6, 0.2], [0.24, 0.24, 0.26], [0.1, 0.1, 0.11], [0.42, 0.58, 0.86], [0.62, 0.3, 0.46]];   // одежда разных цветов: много тёмного, несколько ярких
 const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pd = new V3();
 // фигурка смотрит по ходу; amp — размах шага (0 стоит), run — бег (наклон, частый высокий шаг)
 function person(dir, sc, phase, run, amp) { const yaw = Math.atan2(dir.x, dir.z);
@@ -1549,7 +1572,7 @@ const coreMat = new THREE.ShaderMaterial({
       gl_FragColor = vec4(c*uGain, 1.); }`,
 });
 const sparkCore = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R * 0.96, 64, 40), coreMat); sparkCore.userData.vzPart = 'ядро';
-const sparkShell = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R, 64, 40), new THREE.MeshPhysicalMaterial({ color: 0xff9a40, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.07, depthWrite: false, envMapIntensity: 1.4 }));
+const sparkShell = new THREE.Mesh(new THREE.SphereGeometry(SPARK_R, 64, 40), new THREE.MeshPhysicalMaterial({ color: 0xff9a40, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, transparent: true, opacity: 0.07, depthWrite: false, envMapIntensity: 1.4 }));
 sparkShell.userData.vzPart = 'стеклянная оболочка';
 function radialTex(stops) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); stops.forEach(([o, col]) => g.addColorStop(o, col)); x.fillStyle = g; x.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const glowTex = radialTex([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(255,220,160,0.7)'], [0.3, 'rgba(255,170,80,0.17)'], [0.62, 'rgba(255,135,55,0.04)'], [1, 'rgba(255,120,40,0)']]);   /* без тёмно-красного кольца вокруг шара */
@@ -2030,6 +2053,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   sparkG.scale.set(1 / Math.sqrt(s.squash), s.squash, 1 / Math.sqrt(s.squash)).multiplyScalar(Math.max(0.001, s.vis));
   coreMat.uniforms.uT.value = w; coreMat.uniforms.uGain.value = S.spark * 0.8 * (1 + 1.5 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
     sparkLight.position.copy(s.pos).add(new V3(0, 0.4, 0)); sparkLight.intensity = 55 * S.spark * s.vis * (t < 7.05 ? 0 : 1) * (1 + 2 * Math.exp(-Math.max(0, t - T_IMPACT) * 4) * (t > T_IMPACT ? 1 : 0));
+    U.uSparkP.value.copy(sparkLight.position); U.uSparkI.value = sparkLight.intensity / 55;
   sparkPool.position.set(s.pos.x, 0.06, s.pos.z); const ph = Math.max(0.3, s.pos.y); sparkPool.scale.setScalar(Math.min(26, 5 + ph * 1.2)); sparkPool.material.opacity = 0.55 * s.vis * Math.min(1, 3 / ph) * (t < 7.05 ? 0 : 1);
   pathLine.material.uniforms.uS.value = t >= T_SLOW_END ? s.s : -10; pathLine.material.uniforms.uFade.value = 1 - sstep(48.4, 51.5, t);
   { const dw = w - W_IMPACT, on = t > T_IMPACT && t < 52.6;   // след удара и пыль
