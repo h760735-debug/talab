@@ -708,7 +708,7 @@ for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; if (Math.ab
 // аллеи на месте улиц сетки: отрезки между главными дорогами — для деревьев, фонарей и гуляющих людей
 const ALLEY = [];
 for (const v of STREETS) for (const axis of [0, 1]) { let a = null;
-  for (let u = -48.5; u <= 49; u += 0.5) { const x = axis ? u : v, z = axis ? v : u, ok = u <= 48.5 && inBoard(x, z, 1.6) && roadSD(x, z) > 0.5 && Math.hypot(x, z) > 17.6;
+  for (let u = -48.5; u <= 49; u += 0.5) { const x = axis ? u : v, z = axis ? v : u, ok = u <= 48.5 && inBoard(x, z, 1.6) && roadSD(x, z) > 0.5 && Math.hypot(x, z) > 17.6 && Math.hypot(x - TVP[0], z - TVP[1]) > 3.9;   /* аллея обрывается у цоколя телебашни */
     if (ok && a === null) a = u; if (!ok && a !== null) { if (u - 0.5 - a > 5) ALLEY.push({ axis, v, a, b: u - 0.5 }); a = null; } } }
 const onAlley = (al, t, o) => (al.axis ? [t, al.v + o] : [al.v + o, t]);
 for (const al of ALLEY) for (const sd of [-1, 1]) for (let t = al.a + 1.0 + (sd > 0 ? 1.2 : 0); t <= al.b - 0.8; t += 2.4) { const [x, z] = onAlley(al, t, sd * 0.82); trees.push({ x, z, r: 0.3 + hash1(x * 3.1 + z) * 0.1, h: 0.62 + hash1(z * 1.7 + x) * 0.2 }); }
@@ -717,7 +717,7 @@ for (let t = -23.4; t <= 23.4; t += 1.8) for (const o of [-1, 1]) { const off = 
   trees.push({ x: t, z: 29 + off, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: -29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: 29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }); }
 { const inB = (x, z, m) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), sn = Math.sin(b.rot); return Math.abs(dx * c - dz * sn) < b.w / 2 + m && Math.abs(dx * sn + dz * c) < b.d / 2 + m; });
   for (let i = trees.length - 1; i >= 0; i--) { const t = trees[i];   // ни одного дерева на проезжей части, в доме и у телебашни
-    if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.2) trees.splice(i, 1); } }
+    if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.3 + t.r) trees.splice(i, 1); } }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); tr.hide = Math.hypot(tr.x - I0.x, tr.z - I0.z) < 5.3; });   /* у места удара деревья не лезут тёмными пятнами в облёт */
 const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0x0b1610, emissiveIntensity: 1 });   /* тёмная сторона кроны не чёрная */
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.8 });
@@ -1011,7 +1011,8 @@ portal.updateMatrixWorld(true);
 const SIGN_POS = new V3(0, 6.4, PD / 2 + 0.2).applyMatrix4(portal.matrixWorld);
 // скамейки на площади
 const benchMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.6 });
-for (let i = 0; i < 10; i++) { const a = ENT + Math.PI / 10 + i / 10 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - ENT), Math.cos(a - ENT))) < 0.45) continue;
+const BENCH_A = [];   // углы скамеек (r 8,35): толпа у двери их обходит
+for (let i = 0; i < 10; i++) { const a = ENT + Math.PI / 10 + i / 10 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - ENT), Math.cos(a - ENT))) < 0.45 || Math.abs(Math.cos(2 * a)) < 0.3) continue; BENCH_A.push(a);   /* не у двери и не на осях проспектов: там вбегает толпа */
   const b = new THREE.Group(); faceOut(b, a, 8.35, Y0); const seat = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.08, 0.36, 1, 0.02), benchMat); seat.position.y = 0.28; b.add(seat);
   const back = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.3, 0.06, 1, 0.02), benchMat); back.position.set(0, 0.46, -0.16); b.add(back);
   for (const sx of [-0.55, 0.55]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.32), metalDark); leg.position.set(sx, 0.14, 0); b.add(leg); }
@@ -1040,13 +1041,89 @@ function capPlinth(x, z, name, seed) {
 const landmarks = new THREE.Group(); scene.add(landmarks);
 function addLandmark(obj, x, z, name, base = 0) { obj.position.set(x, base, z); obj.userData.vz = name; obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); landmarks.add(obj); props.push({ obj, base, h: 50, sinkT: sinkT(x, z, props.length) }); }
 {
+  // телебашня по мотивам ташкентской: цоколь и стеклянный вестибюль, тренога из трёх гранёных опор с кольцами-связями
+  // и LED-гранью, светлый ствол с карнизами и рёбрами, светящаяся шахта лифта (к центру города — оттуда башню видит
+  // камера), двухъярусная гондола (смотровая площадка и ресторан), техярусы с тарелками антенн, мачта из трёх звеньев,
+  // красные заградительные огни. Снизу ствол подсвечен холодным светом (атрибут aUpl — по высоте).
   const tv = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced8, roughness: 0.4, metalness: 1 });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 36, 24), steel); shaft.position.y = 18; tv.add(shaft);
-  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 9.5, 10), steel); leg.position.set(Math.cos(a) * 2.2, 4.2, Math.sin(a) * 2.2); leg.lookAt(0, 9.5, 0); leg.rotateX(Math.PI / 2); tv.add(leg); }
-  const pod = new THREE.Mesh(new THREE.SphereGeometry(2.1, 32, 16), new THREE.MeshStandardMaterial({ color: 0xd7dbe3, roughness: 0.35, metalness: 0.6 })); pod.scale.y = 0.55; pod.position.y = 25; tv.add(pod);
-  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 12, 8), steel); ant.position.y = 42; tv.add(ant);
-  const red = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.4, 0.2) })); red.position.y = 48.1; tv.add(red); tv.userData.blink = red;
+  const TV_FRONT = THREE.MathUtils.degToRad(50), UPL = new THREE.Color(0.3, 0.48, 1.0);
+  const withUpl = mat => { mat.userData.upl = true; mat.onBeforeCompile = sh => { sh.uniforms.uUpl = { value: UPL };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aUpl; varying float vUpl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpl = aUpl;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpl; uniform vec3 uUpl;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uUpl * vUpl;'); }; return mat; };
+  const tvConc = withUpl(new THREE.MeshStandardMaterial({ color: 0xc6ccd5, roughness: 0.55, metalness: 0.2 }));
+  const tvWhite = withUpl(new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.42, metalness: 0.1 }));
+  const tvSteel = withUpl(new THREE.MeshStandardMaterial({ color: 0xa9b2bf, roughness: 0.35, metalness: 0.7 }));
+  const dishMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide });
+  const bandTV = (n, lit, off, base) => canvasTex(512, 64, (x, w, h) => { x.fillStyle = base; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < n; i++) { x.fillStyle = hash1(i * 3.1 + 0.7) < 0.82 ? lit[Math.floor(hash1(i * 5.3) * lit.length)] : off; x.fillRect(i * w / n + 2, 7, w / n - 4, h - 14); } }, [2, 1]);
+  const winMat = new THREE.MeshStandardMaterial({ color: 0x1a2330, roughness: 0.12, metalness: 0.5, emissive: 0xffffff, emissiveIntensity: 1.5, emissiveMap: bandTV(32, ['#ffd49a', '#ffc070', '#ffe3bd'], '#26303f', '#06080c') });
+  const restMat = new THREE.MeshStandardMaterial({ color: 0x10243c, roughness: 0.1, metalness: 0.6, emissive: 0xffffff, emissiveIntensity: 1.3, emissiveMap: bandTV(40, ['#5fb4ff', '#7cc4ff', '#4aa0f0'], '#1d3250', '#050b14') });
+  const liftMat = new THREE.MeshStandardMaterial({ color: 0x161c26, roughness: 0.15, metalness: 0.4, emissive: 0xffffff, emissiveIntensity: 1.0,
+    emissiveMap: canvasTex(32, 256, (x, w, h) => { x.fillStyle = '#141a24'; x.fillRect(0, 0, w, h); for (let j = 0; j < 16; j++) { const k = hash1(j * 7.7); x.fillStyle = k < 0.6 ? '#f6c98a' : k < 0.8 ? '#a88a62' : '#2c3442'; x.fillRect(4, j * h / 16 + 2, w - 8, h / 16 - 4); } }, [1, 3]) });
+  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.5, 3.2) });
+  const redOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.4, 0.2) }), redDim = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 0.2, 0.1) });
+  const polar = (a, r, y) => new V3(Math.cos(a) * r, y, Math.sin(a) * r);
+  const T = (geo, mat, y = 0, x = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tv.add(m); return m; };
+  const place = (m, p0, p1, out = new V3(1, 0, 0)) => { const yv = new V3().subVectors(p1, p0).normalize(), zv = out.clone().addScaledVector(yv, -out.dot(yv)).normalize(), xv = new V3().crossVectors(yv, zv);
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xv, yv, zv)); m.position.copy(p0).add(p1).multiplyScalar(0.5); tv.add(m); return m; };   // ось Y — от p0 к p1, грань +Z — наружу
+  const spanBox = (w, d, mat, p0, p1, out) => place(new THREE.Mesh(new THREE.BoxGeometry(w, p0.distanceTo(p1), d), mat), p0, p1, out);
+  const spanCyl = (r0, r1, seg, mat, p0, p1) => place(new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, p0.distanceTo(p1), seg), mat), p0, p1);
+  // цоколь и вестибюль
+  T(new THREE.CylinderGeometry(3.0, 3.06, 0.3, 64), stoneMat, 0.15);
+  T(new THREE.CylinderGeometry(2.3, 2.36, 0.22, 64), plasterMat, 0.41);
+  T(new THREE.CylinderGeometry(1.42, 1.42, 1.0, 48, 1, true), winMat, 1.02);
+  T(new THREE.CylinderGeometry(1.6, 1.6, 0.12, 48), tvWhite, 1.58);
+  // ствол: сужается кверху, карнизы через 2 ед., рёбра продолжают опоры, шахта лифта к зрителю
+  const SH0 = 0.5, SH1 = 24.2, rSh = y => 0.95 - 0.33 * (y - SH0) / (SH1 - SH0), YJ = 9.0, LEG_A = [TV_FRONT + Math.PI / 3, TV_FRONT - Math.PI / 3, TV_FRONT + Math.PI];
+  T(new THREE.CylinderGeometry(rSh(SH1), rSh(SH0), SH1 - SH0, 32), tvConc, (SH0 + SH1) / 2);
+  for (let y = 2.6; y < 23.6; y += 2.0) T(new THREE.CylinderGeometry(rSh(y) + 0.07, rSh(y) + 0.07, 0.12, 32), tvWhite, y);
+  for (const a of LEG_A) spanBox(0.16, 0.16, tvWhite, polar(a, rSh(YJ) + 0.04, YJ), polar(a, rSh(23.8) + 0.04, 23.8), polar(a, 1, 0));
+  spanBox(0.26, 0.06, liftMat, polar(TV_FRONT, rSh(1.9) + 0.02, 1.9), polar(TV_FRONT, rSh(23.4) + 0.02, 23.4), polar(TV_FRONT, 1, 0));
+  // тренога: гранёные опоры, башмаки, LED по наружной грани, два кольца-связи
+  const RB = 2.55, RJ = rSh(YJ) - 0.06, legR = y => lerp(RB, RJ, (y - 0.52) / (YJ - 0.52));
+  for (const a of LEG_A) {
+    const b = polar(a, RB, 0.52), top = polar(a, RJ, YJ), d = new V3().subVectors(top, b).normalize(), out = polar(a, 1, 0), n = out.clone().addScaledVector(d, -out.dot(d)).normalize();
+    spanCyl(0.46, 0.25, 6, tvConc, b, top);
+    T(new RoundedBoxGeometry(0.95, 0.3, 0.95, 2, 0.04), plasterMat, 0.67, b.x, b.z).rotation.y = -a;
+    spanBox(0.07, 0.04, ledMat, b.clone().addScaledVector(n, 0.47).addScaledVector(d, 0.35), top.clone().addScaledVector(n, 0.27).addScaledVector(d, -0.5), n);
+  }
+  for (const [y, tr] of [[3.6, 0.07], [6.4, 0.06]]) T(new THREE.TorusGeometry(legR(y), tr, 8, 64), tvSteel, y).rotation.x = Math.PI / 2;
+  // гондола: конус снизу, смотровая площадка (тёплые окна), ресторан (синее стекло), крыша
+  T(new THREE.CylinderGeometry(2.3, 0.68, 1.7, 48), tvWhite, 24.95);
+  T(new THREE.CylinderGeometry(2.46, 2.46, 0.16, 64), tvWhite, 25.88);
+  T(new THREE.CylinderGeometry(2.32, 2.32, 1.04, 64, 1, true), winMat, 26.48);
+  T(new THREE.CylinderGeometry(2.52, 2.52, 0.16, 64), tvWhite, 27.08);
+  T(new THREE.CylinderGeometry(2.2, 2.2, 0.88, 64, 1, true), restMat, 27.6);
+  T(new THREE.CylinderGeometry(2.34, 2.34, 0.16, 64), tvWhite, 28.12);
+  T(new THREE.CylinderGeometry(0.74, 2.06, 0.72, 48), tvConc, 28.56);
+  // верх ствола и техярусы с тарелками антенн
+  const U0 = 28.9, U1 = 36.3, rU = y => 0.58 - 0.18 * (y - U0) / (U1 - U0);
+  T(new THREE.CylinderGeometry(rU(U1), rU(U0), U1 - U0, 24), tvConc, (U0 + U1) / 2);
+  for (const y of [30.4, 31.8, 34.4]) T(new THREE.CylinderGeometry(rU(y) + 0.06, rU(y) + 0.06, 0.1, 24), tvWhite, y);
+  const dishG = new THREE.SphereGeometry(0.3, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.4), dishS = new THREE.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.4);
+  for (const [y, rp] of [[33.1, 1.04], [35.6, 0.8]]) { T(new THREE.CylinderGeometry(rp + 0.04, rp - 0.04, 0.1, 40), tvWhite, y); T(new THREE.TorusGeometry(rp, 0.022, 6, 48), tvSteel, y + 0.28).rotation.x = Math.PI / 2; }
+  for (let k = 0; k < 4; k++) { const a = TV_FRONT + 0.4 + k * Math.PI / 2; T(dishG, dishMat, 33.58, Math.cos(a) * 1.05, Math.sin(a) * 1.05).quaternion.setFromUnitVectors(new V3(0, 1, 0), polar(a, -1, 0)); }
+  for (const s of [-1, 1]) { const a = TV_FRONT + s * 0.8; T(dishS, dishMat, 36.0, Math.cos(a) * 0.78, Math.sin(a) * 0.78).quaternion.setFromUnitVectors(new V3(0, 1, 0), polar(a, -1, 0)); }
+  // мачта из трёх звеньев с муфтами и поясами
+  T(new THREE.CylinderGeometry(0.24, 0.32, 4.4, 16), tvSteel, 38.5);
+  for (let y = 37.2; y < 40.4; y += 0.8) { const r = 0.32 - 0.08 * (y - 36.3) / 4.4 + 0.02; T(new THREE.CylinderGeometry(r, r, 0.05, 16), tvWhite, y); }
+  T(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 16), tvWhite, 40.75);
+  T(new THREE.CylinderGeometry(0.14, 0.21, 4.0, 12), tvSteel, 42.85);
+  T(new THREE.CylinderGeometry(0.19, 0.19, 0.16, 12), tvWhite, 44.9);
+  T(new THREE.CylinderGeometry(0.05, 0.12, 3.25, 10), tvSteel, 46.6);
+  // заградительные огни: верх и край гондолы мигают, остальные горят ровно
+  const blink = new THREE.Group(); tv.add(blink);
+  const lamp = (mat, grp, p, r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); m.position.copy(p); grp.add(m); };
+  lamp(redOn, blink, new V3(0, 48.36, 0), 0.22);
+  for (let k = 0; k < 3; k++) lamp(redOn, blink, polar(TV_FRONT + k * 2 * Math.PI / 3, 2.26, 28.32), 0.15);
+  for (const s of [-1, 1]) { lamp(redDim, tv, polar(TV_FRONT + s * Math.PI / 2, 0.33, 40.86), 0.11); lamp(redDim, tv, polar(TV_FRONT + s * Math.PI / 2 + 0.3, 0.84, 35.74), 0.11); }
+  for (const a of LEG_A) lamp(redDim, tv, polar(a, RJ + 0.2, YJ + 0.2), 0.11);
+  tv.userData.blink = blink;
+  // подсветка снизу: яркость по высоте над землёй (в координатах башни — не зависит от ухода в доску)
+  tv.updateMatrixWorld(true); const _vt = new V3();
+  tv.traverse(o => { if (!o.isMesh || !o.material.userData.upl) return; const g = o.geometry = o.geometry.clone(), pos = g.attributes.position, at = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) { const y = _vt.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y; at[i] = 0.03 + 0.55 * Math.exp(-y / 6.5) + 0.25 * Math.exp(-Math.abs(y - 24.6) / 1.1); }
+    g.setAttribute('aUpl', new THREE.BufferAttribute(at, 1)); });
   addLandmark(tv, TVP[0], TVP[1], 'Телебашня');
   capPlinth(-29, -29, 'Постамент часовой башни', 3); capPlinth(29, -29, 'Постамент обелиска', 7);
   // часовая башня, как ташкентские Куранты: квадратный ствол с пилястрами, часы на всех четырёх гранях, шатёр и шпиль
@@ -1174,9 +1251,166 @@ function person(dir, sc, phase, run, amp) { const yaw = Math.atan2(dir.x, dir.z)
 function keepOffPav(p, seed) {
   const r = Math.hypot(p.x, p.z); if (r > 8.4) return;
   const a = Math.atan2(p.z, p.x), da = Math.abs(Math.atan2(Math.sin(a - ENT), Math.cos(a - ENT)));
-  const R = (da < 0.34 ? 7.85 : 7.05) + 0.3 * hash1(seed * 1.7 + 0.3);
+  const R = 7.05 + 0.95 * (1 - sstep(0.26, 0.42, da)) + 0.3 * hash1(seed * 1.7 + 0.3);   /* к сектору входа радиус растёт плавно: без скачка; у входа — за углами ступеней */
   if (r < R) { const k = R / Math.max(r, 1e-3); p.x *= k; p.z *= k; }
 }
+// ---------------------------------------------------------------- толпа у двери
+// Погоня бежит за искрой по её пути (задержка d, смещение вбок). Когда искра въехала в дверь (T_IN), каждый, кто уже
+// у входа (от 69° за дверью до 92° перед ней), идёт к своему месту; кто позади павильона — добегает до входа по пути
+// искры; кто ещё на проспекте — выбегает на площадь. Места — веер перед ступенями: ближе к двери тот, кто пришёл
+// раньше. Путь к месту считается один раз маленькой симуляцией толпы: вокруг павильона, с плавным торможением;
+// люди расталкивают друг друга и обходят подиум, ступени и скамейки. Шаг 1/120 с, трек — 1/60 с.
+const _cd = new V3();
+function chasePos(f, t, out, spk) {   // бегущий за искрой: точка пути с задержкой f.d и смещением вбок; возвращает путь s
+  const tt = t - f.d, s = tt < 10 ? 0 : sparkS(tt);
+  SP.poly.at(s, out); SP.poly.dir(s, _cd, 0.6 + 2.4 * (1 - sstep(2, 7, Math.abs(s - SP.S.plazaIn))));   // на въезде на площадь поворот круче: смещение вбок поворачивается плавнее
+  const lat = f.lat * (1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t))) + 0.15 * Math.sin(t * 3 + f.wob);
+  out.x += -_cd.z * lat; out.z += _cd.x * lat;
+  const ex = out.x - spk.pos.x, ez = out.z - spk.pos.z, ed = Math.hypot(ex, ez) + 1e-4; if (ed < 1.3) { out.x = spk.pos.x + ex / ed * 1.3; out.z = spk.pos.z + ez / ed * 1.3; }
+  keepOffPav(out, f.wob); return s;
+}
+const T_IN = 47.75;   // искра въехала в дверь
+const CROWD = (() => {
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const t0 = T_IN, t1 = 54.6, DT = 1 / 120, REC = 2, RATE = 1 / (DT * REC), steps = Math.round((t1 - t0) / DT), N = steps / REC + 1, NFc = followers.length;
+  const V_FAST = 12, A_MAX = 24, A_BRAKE = 12, D_SEP = 0.25, BODY = 0.13;
+  const FX = E.x * 6.2, FZ = E.z * 6.2;                                                 // дверь: на неё смотрят стоящие
+  const lu = (x, z) => x * E.x + z * E.z, ll = (x, z) => x * PSIDE.x + z * PSIDE.z;      // вдоль оси входа и вбок
+  const R_POD = 7.0, U_STEP = 7.71, L_STEP = 1.85, R_BENCH = 8.35, BT = 0.65, BN = 0.18;
+  function blocked(x, z, m, noPod = false) {   // подиум, ступени, скамейки с запасом m
+    if (!noPod && Math.hypot(x, z) < R_POD + m) return true;
+    const u = lu(x, z), l = ll(x, z); if (u > 6.3 && u < U_STEP + m && Math.abs(l) < L_STEP + m) return true;
+    for (const a of BENCH_A) { const ca = Math.cos(a), sa = Math.sin(a), dx = x - ca * R_BENCH, dz = z - sa * R_BENCH;
+      if (Math.abs(-dx * sa + dz * ca) < BT + m && Math.abs(dx * ca + dz * sa) < BN + m) return true; }
+    return false;
+  }
+  function project(p) {   // выталкивает тело из подиума, ступеней и скамеек
+    let r = Math.hypot(p.x, p.z); const R0 = R_POD + BODY;
+    if (r < R0) { const k = R0 / Math.max(r, 1e-3); p.x *= k; p.z *= k; }
+    let u = lu(p.x, p.z), l = ll(p.x, p.z); const UM = U_STEP + BODY, LM = L_STEP + BODY;
+    if (u > 6.3 && u < UM && Math.abs(l) < LM) { if (UM - u < LM - Math.abs(l)) u = UM; else l = (l < 0 ? -1 : 1) * LM; p.x = E.x * u + PSIDE.x * l; p.z = E.z * u + PSIDE.z * l; }
+    for (const a of BENCH_A) { const ca = Math.cos(a), sa = Math.sin(a), cx = ca * R_BENCH, cz = sa * R_BENCH, dx = p.x - cx, dz = p.z - cz;
+      let tg = -dx * sa + dz * ca, nr = dx * ca + dz * sa; const TM = BT + BODY, NM = BN + BODY;
+      if (Math.abs(tg) < TM && Math.abs(nr) < NM) { if (TM - Math.abs(tg) < NM - Math.abs(nr)) tg = (tg < 0 ? -1 : 1) * TM; else nr = (nr < 0 ? -1 : 1) * NM; p.x = cx - sa * tg + ca * nr; p.z = cz + ca * tg + sa * nr; } }
+    r = Math.hypot(p.x, p.z); if (r > 11.6) { p.x *= 11.6 / r; p.z *= 11.6 / r; }
+  }
+  function projectSoft(p, lim) { const x0 = p.x, z0 = p.z; project(p); const dx = p.x - x0, dz = p.z - z0, m = Math.hypot(dx, dz); if (m > lim) { p.x = x0 + dx * lim / m; p.z = z0 + dz * lim / m; } }
+  const REP = { x: 0, z: 0 };
+  function repel(x, z) {   // обход заранее: у скамейки — в сторону по радиусу, у ступеней — вперёд, к площади
+    REP.x = 0; REP.z = 0;
+    for (const a of BENCH_A) { const ca = Math.cos(a), sa = Math.sin(a), dx = x - ca * R_BENCH, dz = z - sa * R_BENCH, tg = -dx * sa + dz * ca, nr = dx * ca + dz * sa;
+      const w = 1.4 * sat(1 - Math.abs(nr) / (BN + 0.5)) * sat((BT + 0.9 - Math.abs(tg)) / 0.6); if (w > 0) { const sg = nr < 0 ? -1 : 1; REP.x += ca * sg * w; REP.z += sa * sg * w; } }
+    const u = lu(x, z), l = ll(x, z), w = 1.4 * sat((U_STEP + 0.5 - u) / 0.5) * sat((L_STEP + 0.9 - Math.abs(l)) / 0.6); if (w > 0) { REP.x += E.x * w; REP.z += E.z * w; }
+    return REP;
+  }
+  // места: случайные точки без рядов (не ближе md друг к другу; у двери плотнее), «стоимость» — эллипс у ступеней
+  const cost = (x, z) => Math.hypot(lu(x, z) - 6.9, 0.62 * ll(x, z));
+  const rr = rng(20261202), cand = [], CELL = 0.3, G0 = -13.5, GW = 90, gHead = new Int32Array(GW * GW).fill(-1), gNext = [];
+  for (let it = 0; it < 120000; it++) {
+    const a = ENT + (rr() * 2 - 1) * 1.3, r = Math.sqrt(lerp(7.2 * 7.2, 10.72 * 10.72, rr())), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (blocked(x, z, 0.2)) continue;
+    const c = cost(x, z), md = 0.26 + 0.05 * sat((c - 1.3) / 2.5), gi = Math.floor((x - G0) / CELL), gj = Math.floor((z - G0) / CELL);
+    let ok = true;
+    for (let dj = -2; dj <= 2 && ok; dj++) for (let di = -2; di <= 2 && ok; di++) { const gx = gi + di, gz = gj + dj; if (gx < 0 || gz < 0 || gx >= GW || gz >= GW) continue;
+      for (let q = gHead[gz * GW + gx]; q >= 0; q = gNext[q]) if (Math.hypot(cand[q].x - x, cand[q].z - z) < md) { ok = false; break; } }
+    if (!ok) continue;
+    gNext.push(gHead[gj * GW + gi]); gHead[gj * GW + gi] = cand.length; cand.push({ x, z, c, th: a, r });
+  }
+  cand.sort((p, q) => p.c - q.c);
+  const slots = cand.slice(0, NFc);
+  // состояние погони: точка, скорость, курс, фаза шага (как в setPeople)
+  const spk = SparkTmp(), P = new V3(), Q = new V3(), Dd = new V3(), scOf = f => 0.86 + 0.2 * hash1(f.wob * 2.9);
+  function chaseLite(f, t, o) { const s = chasePos(f, t, P, spk); SP.poly.dir(s, Dd); o.x = P.x; o.z = P.z; o.yaw = Math.atan2(Dd.x, Dd.z);
+    const tt = t - f.d; o.sp = Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10); o.ph = 2 * Math.PI * s / (1.05 * scOf(f)) + f.wob; return o; }   // spk — на момент t
+  function chaseFull(f, t, o) { const h = 1 / 480;
+    sparkState(t + h, spk, false); chasePos(f, t + h, Q, spk); sparkState(t - h, spk, false); chasePos(f, t - h, P, spk);
+    const vx = (Q.x - P.x) / (2 * h), vz = (Q.z - P.z) / (2 * h); sparkState(t, spk, false); chaseLite(f, t, o); o.vx = vx; o.vz = vz; return o; }
+  // когда кто выходит из погони
+  const ag = followers.map((f, i) => {
+    let tr = 44.0 + f.d;
+    if (tr < t0) { tr = t0;
+      for (let it = 0; it < 600; it++, tr += 1 / 120) { sparkState(tr, spk, false); chasePos(f, tr, P, spk); const da = wrap(Math.atan2(P.z, P.x) - ENT); if (da >= -1.2 && da <= 1.6) break; } }
+    return { i, f, tr, sc: scOf(f), on: false, x: 0, z: 0, vx: 0, vz: 0, px: 0, pz: 0, th: 0, tht: 0, tx: 0, tz: 0, yaw: 0, ph: 0, sp: 0, rel: 0, settled: false, tSet: 1e9, stuck: 0, cell: 0 };
+  });
+  // кому какое место: по оценке прихода; место — у точки, где человек затормозит
+  const cs = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, sp: 0, ph: 0 };
+  for (const a of ag) { chaseFull(a.f, a.tr, cs);
+    const v = Math.hypot(cs.vx, cs.vz) + 1e-6, r = Math.hypot(cs.x, cs.z), th = Math.atan2(cs.z, cs.x);
+    const vt = (-cs.vx * Math.sin(th) + cs.vz * Math.cos(th)) / v, vr = (cs.vx * Math.cos(th) + cs.vz * Math.sin(th)) / v, sd = Math.min(v * v / (2 * A_MAX), 8);
+    a.sth = th + vt * sd / r; a.sr = clamp(r + vr * sd, 7.4, 10.6);
+    a.arr = a.tr + v / A_MAX + Math.hypot(wrap(ENT - a.sth) * 9, a.sr - 8.6) / 8;
+  }
+  const used = new Uint8Array(slots.length);
+  for (const a of ag.slice().sort((p, q) => p.arr - q.arr || p.i - q.i)) { let best = -1, bs = Infinity;
+    for (let k = 0; k < slots.length; k++) { if (used[k]) continue; const sl = slots[k];
+      const sc = sl.c + 0.8 * Math.hypot(wrap(sl.th - a.sth) * 0.5 * (sl.r + a.sr), sl.r - a.sr); if (sc < bs) { bs = sc; best = k; } }
+    if (best >= 0) { used[best] = 1; a.tx = slots[best].x; a.tz = slots[best].z; } else { a.tx = E.x * 11.2; a.tz = E.z * 11.2; }
+  }
+  // симуляция
+  const X = new Float32Array(NFc * N), Z = new Float32Array(NFc * N), YW = new Float32Array(NFc * N), PH = new Float32Array(NFc * N), SPD = new Float32Array(NFc * N);
+  const GH = new Int32Array(GW * GW), GN = new Int32Array(NFc), CMX = new Float32Array(NFc), CMZ = new Float32Array(NFc), CSX = new Float32Array(NFc), CSZ = new Float32Array(NFc);
+  let maxV = 0; const vPeak = new Float32Array(NFc);
+  for (let k = 0; k <= steps; k++) { const t = t0 + k * DT, rec = k % REC === 0 ? k / REC : -1;
+    for (const a of ag) if (!a.on && t >= a.tr - 1e-9) { chaseFull(a.f, t, cs); if (t < a.tr + 0.6 && blocked(cs.x, cs.z, BODY, true)) continue;   // сначала сбежит со скамейки
+      a.on = true; a.rel = t; a.x = cs.x; a.z = cs.z; a.vx = cs.vx; a.vz = cs.vz; a.yaw = cs.yaw; a.ph = cs.ph; a.sp = cs.sp;
+      a.th = Math.atan2(a.z, a.x); a.tht = a.th + wrap(Math.atan2(a.tz, a.tx) - a.th); }
+    if (rec >= 0) { sparkState(t, spk, false);
+      for (const a of ag) { if (!a.on) chaseLite(a.f, t, a.rec || (a.rec = {})); const s = a.on ? a : a.rec, o = a.i * N + rec; X[o] = s.x; Z[o] = s.z; YW[o] = s.yaw; PH[o] = s.ph; SPD[o] = s.sp; } }
+    if (k === steps) break;
+    for (const a of ag) { if (!a.on) continue;   // к месту вокруг павильона: разгон, торможение
+      const r = Math.hypot(a.x, a.z), rt = Math.hypot(a.tx, a.tz), dth = a.tht - a.th, dl = dth * 0.5 * (r + rt), dr = rt - r;
+      let dx, dz, L = Math.hypot(dl, dr);
+      if (L < 1.2 || Math.abs(dth) < 0.1) { dx = a.tx - a.x; dz = a.tz - a.z; L = Math.hypot(dx, dz); }
+      else { const ex = a.x / r, ez = a.z / r; dx = -ez * dl + ex * dr * 1.6; dz = ex * dl + ez * dr * 1.6; }
+      const dn = Math.hypot(dx, dz) || 1, vd = L < 0.03 ? 0 : Math.min(V_FAST, Math.sqrt(2 * A_BRAKE * Math.max(0, L - 0.02)));
+      let gx = dx / dn, gz = dz / dn; if (vd > 0.3) { repel(a.x, a.z); gx += REP.x; gz += REP.z; const gn = Math.hypot(gx, gz) || 1; gx /= gn; gz /= gn; }
+      let ax = (gx * vd - a.vx) / DT, az = (gz * vd - a.vz) / DT; const am = Math.hypot(ax, az); if (am > A_MAX) { ax *= A_MAX / am; az *= A_MAX / am; }
+      a.vx += ax * DT; a.vz += az * DT; a.vp = Math.hypot(a.vx, a.vz); a.px = a.x; a.pz = a.z; a.x += a.vx * DT; a.z += a.vz * DT;
+    }
+    GH.fill(-1);   // расталкивание (сетка 0,3) и препятствия
+    for (const a of ag) { if (!a.on) continue; const gi = clamp(Math.floor((a.x - G0) / CELL), 0, GW - 1), gj = clamp(Math.floor((a.z - G0) / CELL), 0, GW - 1); a.cell = gj * GW + gi; GN[a.i] = GH[a.cell]; GH[a.cell] = a.i; }
+    const tn = t + DT;
+    for (let it = 0; it < 2; it++) {   // бегущие расходятся мягко (их погоня была плотной), стоящих почти не сдвинуть: опоздавшие встают с краю
+      CMX.fill(0); CMZ.fill(0); CSX.fill(0); CSZ.fill(0);
+      for (const a of ag) { if (!a.on) continue; const gi = a.cell % GW, gj = (a.cell / GW) | 0, ka = sat((tn - a.rel) / 0.5), wa = a.settled ? 0.15 : 1;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const gx = gi + di, gz = gj + dj; if (gx < 0 || gz < 0 || gx >= GW || gz >= GW) continue;
+          for (let q = GH[gz * GW + gx]; q >= 0; q = GN[q]) { if (q <= a.i) continue; const b = ag[q], ddx = b.x - a.x, ddz = b.z - a.z, d2 = ddx * ddx + ddz * ddz;
+            if (d2 >= D_SEP * D_SEP) continue; const kk = Math.min(ka, sat((tn - b.rel) / 0.5)); if (kk <= 0) continue;
+            const d = Math.sqrt(d2), nx = d > 1e-4 ? ddx / d : Math.cos(a.i), nz = d > 1e-4 ? ddz / d : Math.sin(a.i), wb = b.settled ? 0.15 : 1, c = (D_SEP - d) * kk / (wa + wb);
+            if (a.settled || b.settled) { CSX[a.i] -= nx * c * wa; CSZ[a.i] -= nz * c * wa; CSX[q] += nx * c * wb; CSZ[q] += nz * c * wb; }
+            else { CMX[a.i] -= nx * c * wa; CMZ[a.i] -= nz * c * wa; CMX[q] += nx * c * wb; CMZ[q] += nz * c * wb; } } } }
+      for (const a of ag) { if (!a.on) continue; const j = a.i;
+        const m1 = Math.hypot(CMX[j], CMZ[j]), k1 = m1 > 0.008 ? 0.008 / m1 : 1, m2 = Math.hypot(CSX[j], CSZ[j]), k2 = m2 > 0.06 ? 0.06 / m2 : 1;
+        a.x += CMX[j] * k1 + CSX[j] * k2; a.z += CMZ[j] * k1 + CSZ[j] * k2; projectSoft(a, 0.05); }
+    }
+    for (const a of ag) { if (!a.on) continue;
+      const mx = a.x - a.px, mz = a.z - a.pz, md = Math.hypot(mx, mz), vk = md / DT > a.vp + 0.4 ? (a.vp + 0.4) / (md / DT) : 1, v = md / DT * vk;   // толчки не разгоняют
+      a.vx = mx / DT * vk; a.vz = mz / DT * vk; a.sp += (v - a.sp) * 0.2; if (tn - a.rel > 0.1) { maxV = Math.max(maxV, v); vPeak[a.i] = Math.max(vPeak[a.i], v); }
+      a.th += wrap(Math.atan2(a.z, a.x) - a.th);   // развёрнутый угол вокруг павильона
+      a.ph += 2 * Math.PI * md / (1.05 * a.sc) + DT * 3.2 * (1 - sat((a.sp - 0.15) / 0.6));   // шаги по пройденному пути; стоя переминаются
+      const L = Math.hypot(a.tx - a.x, a.tz - a.z);
+      if (!a.settled && L < 0.15 && a.sp < 0.4) { a.settled = true; a.tSet = Math.min(a.tSet, tn); } else if (a.settled && L > 0.35) a.settled = false;
+      a.stuck = !a.settled && a.sp < 0.25 ? a.stuck + DT : 0;
+      if (a.stuck > 0.5) { a.tx = a.x; a.tz = a.z; a.tht = a.th; a.settled = true; a.tSet = Math.min(a.tSet, tn); a.stuck = 0; }   // упёрся в толпу — встаёт, где стоит
+      const yt = a.sp > 0.5 ? Math.atan2(a.vx, a.vz) : Math.atan2(FX - a.x, FZ - a.z), turn = (a.sp > 0.5 ? 9 : 3.5) * DT;
+      a.yaw += clamp(wrap(yt - a.yaw), -turn, turn);
+    }
+  }
+  const TSET = new Float32Array(NFc); ag.forEach(a => { TSET[a.i] = a.tSet; });
+  const at = (i, t, o) => { const fr = clamp((t - t0) * RATE, 0, N - 1.0001), j = Math.floor(fr), w = fr - j, q = i * N + j;
+    o.x = X[q] + (X[q + 1] - X[q]) * w; o.z = Z[q] + (Z[q + 1] - Z[q]) * w; o.yaw = YW[q] + wrap(YW[q + 1] - YW[q]) * w;
+    o.ph = PH[q] + (PH[q + 1] - PH[q]) * w; o.sp = SPD[q] + (SPD[q + 1] - SPD[q]) * w; return o; };
+  // сводка для проверки: места, кто когда встал, минимальное расстояние, препятствия
+  const stats = { cand: cand.length, slots: slots.length, slotMaxR: +Math.max(...slots.map(s => s.r)).toFixed(2), slotMaxDeg: Math.round(Math.max(...slots.map(s => Math.abs(wrap(s.th - ENT)))) * 180 / Math.PI),
+    released: ag.filter(a => a.on).length, lastRelease: +Math.max(...ag.map(a => a.tr)).toFixed(2), maxV: +maxV.toFixed(1),
+    vPeak99: +Array.from(vPeak).sort((p, q) => p - q)[Math.floor(NFc * 0.99)].toFixed(1), fast20: Array.from(vPeak).filter(v => v > 20).length, settledBy: {} };
+  for (const T of [49, 50, 51, 52, 52.5, 53, 54]) stats.settledBy[T] = ag.filter(a => a.tSet <= T).length;
+  for (const T of [51, 52.5, 53.5]) { const j = Math.round((T - t0) * RATE); let mn = 9, inObs = 0;
+    for (let i = 0; i < NFc; i++) { const xi = X[i * N + j], zi = Z[i * N + j]; if (blocked(xi, zi, 0)) inObs++; for (let q = i + 1; q < NFc; q++) mn = Math.min(mn, Math.hypot(X[q * N + j] - xi, Z[q * N + j] - zi)); }
+    stats['minD' + T] = +mn.toFixed(3); stats['inObs' + T] = inObs; }
+  log('crowd', JSON.stringify(stats));
+  return { t0, t1, at, tSet: TSET, stats, rel: Float32Array.from(ag.map(a => a.rel)), tr: Float32Array.from(ag.map(a => a.tr)) };
+})();
 people.frustumCulled = false; people.userData.vz = 'Люди'; scene.add(people);
 // клиенты в дверях: появляются только после того, как искра вкатилась внутрь (силуэты на фоне света рынка)
 const doorPeople = [];
@@ -1193,7 +1427,7 @@ function walkerAt(wk, su, out) {   // точка прохожего при пр�
   const lat = Math.sign(wk.v) * g * wk.lane;   // правая сторона по ходу; на развороте — плавно на другую
   out.x += -_v2.z * lat; out.z += _v2.x * lat; return out;
 }
-const _wa = new V3(), _wb = new V3();
+const _wa = new V3(), _wb = new V3(), _cs = { x: 0, z: 0, yaw: 0, ph: 0, sp: 0 };
 function setPeople(t, w) {
   let k = 0;
   const fadeEnd = 1 - sstep(53.4, 54.4, t), cr = S.crowd;
@@ -1213,24 +1447,22 @@ function setPeople(t, w) {
     { const c3 = PEOPLE_PAL[Math.floor(hash1(wk.s0 * 3.7) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
     people.setColorAt(k, _c); k++;
   }
-  for (const f of followers) {
+  for (let fi = 0; fi < followers.length; fi++) { const f = followers[fi];
     const a = sstep(f.J, f.J + 0.8, t) * cr * (t > 10.4 ? 1 : 0);
-    const tt = t - f.d, sRaw = tt < 10 ? 0 : sparkS(tt);
-    const sStop = SP.S.spiralEnd - 0.6 - f.d * 0.95;   // погоня встаёт у павильона: кто отстал — дальше по кругу, в дверь не идут
-    const knee = sStop - 1.5, soft = q => (q < knee ? q : sStop - 1.5 * Math.exp(-(q - knee) / 1.5));   // сбавляют шаг и плавно встают
-    const s = soft(sRaw), sf = sat((sRaw - knee) / 3), stopped = sf > 0;
-    if (a <= 0.001 || s >= SP.poly.L - 0.3) { hide(); continue; }
-    SP.poly.at(s, _p); SP.poly.dir(s, _v);
-    const merge = 1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t));
-    const lat = f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob) * (1 - 0.7 * sf);
-    _p.x += -_v.z * lat; _p.z += _v.x * lat;
-    { const ex = _p.x - SPK.pos.x, ez = _p.z - SPK.pos.z, ed = Math.hypot(ex, ez) + 1e-4; if (ed < 1.3) { _p.x = SPK.pos.x + ex / ed * 1.3; _p.z = SPK.pos.z + ez / ed * 1.3; } }
-    keepOffPav(_p, f.wob); _p.y = groundY(_p.x, _p.z);
-    const spd = Math.max(0, (soft(sparkS(tt + 0.05)) - soft(sparkS(tt - 0.05))) * 10);
-    if (stopped) { const tx = E.x * 6.2 - _p.x, tz = E.z * 6.2 - _p.z, tl = Math.hypot(tx, tz) || 1, kk = sf; _v.x = lerp(_v.x, tx / tl, kk); _v.z = lerp(_v.z, tz / tl, kk); _v.normalize(); }   // остановившись, смотрят на дверь
-    const scB = 0.86 + 0.2 * hash1(f.wob * 2.9), run = Math.min(1, spd / 4);
-    const cheer = hash1(f.wob * 3.3) < 0.72 ? sstep(T_IGNITE + 0.1 + hash1(f.wob) * 0.35, T_IGNITE + 0.55 + hash1(f.wob) * 0.35, t) * sf : 0;   // после вспышки ликуют
-    const amp = Math.max(sat(spd / 0.6), 0.14 * sf * (1 - cheer)), ph = 2 * Math.PI * s / (1.05 * scB) + f.wob + sf * t * 3.2;   // остановившись, переминаются
+    if (a <= 0.001) { hide(); continue; }
+    const scB = 0.86 + 0.2 * hash1(f.wob * 2.9);
+    let spd, ph, sf = 0, tSet = 1e9;
+    if (t < CROWD.t0) {   // бегут за искрой
+      const s = chasePos(f, t, _p, SPK); SP.poly.dir(s, _v);
+      const tt = t - f.d; spd = Math.max(0, (sparkS(tt + 0.05) - sparkS(tt - 0.05)) * 10); ph = 2 * Math.PI * s / (1.05 * scB) + f.wob;
+    } else {              // идут к своему месту у двери и стоят (трек симуляции толпы)
+      CROWD.at(fi, t, _cs); _p.set(_cs.x, 0, _cs.z); _v.set(Math.sin(_cs.yaw), 0, Math.cos(_cs.yaw)); spd = _cs.sp; ph = _cs.ph;
+      sf = 1 - sat((spd - 0.15) / 0.6); tSet = CROWD.tSet[fi];
+    }
+    _p.y = groundY(_p.x, _p.z);
+    const run = Math.min(1, spd / 4), c0 = Math.max(T_IGNITE + 0.1 + hash1(f.wob) * 0.35, tSet + 0.2 + hash1(f.wob * 1.7) * 0.4);
+    const cheer = tSet < 1e8 && hash1(f.wob * 3.3) < 0.72 ? sstep(c0, c0 + 0.45, t) * sf : 0;   // после вспышки ликуют (кто прибежал позже — встав на место)
+    const amp = Math.max(sat(spd / 0.6), 0.14 * sf * (1 - cheer));   // стоя переминаются (фаза растёт в симуляции)
     _p.y += 0.03 * cheer * Math.abs(Math.sin(t * 6.5 + f.wob * 4));   // подпрыгивают
     people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fadeEnd), ph, run, amp)); walkAttr.setXYZW(k, ph, amp, run, 1 - cheer);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(f.wob * 7.1) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
@@ -1903,7 +2135,7 @@ async function init() {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
     audio: window.__AUDIO || [], saveQuality: window.__SAVEQ || 32,
-    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees,
+    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD,
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value,
       peopleNear: R => { let n = 0; const m = new THREE.Matrix4(), p = new V3(), q = new THREE.Quaternion(), sc = new V3(); for (let i = 0; i < NP; i++) { people.getMatrixAt(i, m); m.decompose(p, q, sc); if (sc.x > 0.05 && Math.hypot(p.x, p.z) < R) n++; } return n; } },
