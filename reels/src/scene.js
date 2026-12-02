@@ -222,27 +222,36 @@ boardMat.onBeforeCompile = sh => {
     // разметка со сглаженным краем шириной в пиксель: без «лесенки» и рваных полос; вдали полосы сливаются в ровный тон
     float aaIn(float x, float h){ float w = fwidth(x) * .7 + 1e-5; return 1. - smoothstep(h - w, h + w, abs(x)); }
     float aaStr(float y){ float w = fwidth(y) + 1e-5; float s = smoothstep(.25 - w, .25 + w, abs(fract(y) - .5)); return mix(s, .5, smoothstep(.15, .45, w)); }
-    float aaDash(float y, float on0){ float w = fwidth(y) + 1e-5, c = (on0 + 1.) * .5, h = (1. - on0) * .5; float d = abs(fract(y - c + .5) - .5); return mix(1. - smoothstep(h - w, h + w, d), 1. - on0, smoothstep(.15, .45, w)); }`)
+    float aaDash(float y, float on0){ float w = fwidth(y) + 1e-5, c = (on0 + 1.) * .5, h = (1. - on0) * .5; float d = abs(fract(y - c + .5) - .5); return mix(1. - smoothstep(h - w, h + w, d), 1. - on0, smoothstep(.15, .45, w)); }
+    // край проезжей части — как roadSD в коде сцены: линия у бордюра идёт по настоящему краю и не пересекает дорогу там, где дороги сливаются
+    float roadSDg(vec2 p){ float r = length(p), cEnd = 29. - 1.65;
+      float sd = max(12.4 - r, r - 15.6);
+      float aL = min(abs((p.x - p.y)*.70710678), abs((p.x + p.y)*.70710678));
+      sd = min(sd, max(max(aL - 2.45, 14. - r), r - 39.36));
+      sd = min(sd, max(abs(p.y + 29.) - 3.6, abs(p.x) - cEnd));
+      sd = min(sd, max(abs(p.y - 29.) - 2.4, abs(p.x) - cEnd));
+      sd = min(sd, max(abs(abs(p.x) - 29.) - 2.4, abs(p.y) - cEnd));
+      float d = length(abs(p) - vec2(29.)); sd = min(sd, max(1.6 - d, d - 5.));
+      return sd; }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
     { vec2 w = vWP.xz; float paint = 0., r = length(w);   // разметка только на главных дорогах: проспекты, бульвары, кольцо, развязки
       float c1 = length(w - vec2(-29., -29.)), c2 = length(w - vec2(29., -29.)), c3 = length(w - vec2(29., 29.)), c4 = length(w - vec2(-29., 29.));
       float cd = min(min(c1, c2), min(c3, c4)), outCap = step(5.05, cd);
       float aL = min(abs((w.x - w.y)*.70710678), abs((w.x + w.y)*.70710678));
       float nB = abs(w.y + 29.), sB = abs(w.y - 29.), wB = abs(abs(w.x) - 29.);
-      float inN = step(abs(w.x), 23.9), inW = step(abs(w.y), 23.9);
+      float inN = step(abs(w.x), 22.2), inW = step(abs(w.y), 22.2);   // осевые бульваров обрываются до слияния с проспектами у развязок
       // зебры: прямоугольник строго поперёк дороги, полосы вдоль движения — симметрично от оси, целые, с отступом
       // от бордюров; разметка под зеброй не рисуется; зебры не стоят там, где дороги сливаются у развязок
       float zm = 0., zb = 0.;
       for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float us = (w.x + sg*w.y)*.70710678, u = abs(us);
-        float on = step(15.9, r) * step(r, 35.8);
+        float on = step(15.9, r) * step(r, 31.0);   // осевая проспекта — до зебры перед развязкой, дальше дороги сливаются
         paint += on * aaIn(lat, .045) * aaDash(us/1.1, .45);
-        paint += on * aaIn(abs(lat) - 2.3, .028);
         zb += (aaIn(u - 16.6, .45) + aaIn(u - 31.5, .45)) * aaIn(lat, 2.21) * aaStr(lat/.34);   // у кольца и перед развязкой
         zm = max(zm, aaIn(lat, 2.6) * (aaIn(u - 16.6, .6) + aaIn(u - 31.5, .6))); }
       paint += inN * (aaIn(w.y + 29., .03) + aaIn(nB - .09, .03));                                       // двойная сплошная северного бульвара
-      paint += inN * aaIn(nB - 1.8, .035) * aaDash(w.x/1.1, .45) + inN * aaIn(nB - 3.45, .03);
-      paint += inN * aaIn(w.y - 29., .045) * aaDash(w.x/1.1, .45) + inN * aaIn(sB - 2.27, .03);
-      paint += inW * aaIn(abs(w.x) - 29., .045) * aaDash(w.y/1.1, .45) + inW * aaIn(wB - 2.27, .03);
+      paint += inN * aaIn(nB - 1.8, .035) * aaDash(w.x/1.1, .45);
+      paint += inN * aaIn(w.y - 29., .045) * aaDash(w.x/1.1, .45);
+      paint += inW * aaIn(abs(w.x) - 29., .045) * aaDash(w.y/1.1, .45);
       { float zx = aaIn(abs(w.x) - 19.5, .45), zy = aaIn(abs(w.y) - 19.5, .45);   // зебры бульваров — дальше от развязок, где к ним примыкают проспекты
         zb += zx * (aaIn(w.y + 29., 3.23) * aaStr((w.y + 29.)/.34) + aaIn(w.y - 29., 2.21) * aaStr((w.y - 29.)/.34));
         zb += zy * aaIn(abs(w.x) - 29., 2.21) * aaStr((abs(w.x) - 29.)/.34);
@@ -250,16 +259,15 @@ boardMat.onBeforeCompile = sh => {
         zm = max(zm, aaIn(abs(w.y) - 19.5, .6) * step(wB, 2.5)); }
       { float ang = atan(w.y, w.x), ra = step(12.4, r) * step(r, 15.6);   // кольцо вокруг площади
         float mouth = step(aL, 2.6);
-        paint += ra * aaIn(r - 14., .04) * step(.45, fract(ang * 14. / 1.1));
-        paint += aaIn(r - 12.55, .03) + aaIn(r - 15.45, .03) * (1. - mouth);
+        paint += ra * aaIn(r - 14., .04) * step(.45, fract(ang * 14. / 1.1)) * (1. - mouth);
         float ax = min(abs(w.x), abs(w.y));   // четыре перехода через кольцо к площади: полосы — дуги вдоль кольца, по центру дороги
         zb += ra * aaIn(ax, .5) * aaIn(r - 14., 1.53) * aaStr((r - 14.)/.34);
         zm = max(zm, step(12.3, r) * step(r, 15.7) * aaIn(ax, .65)); }
+      paint += aaIn(roadSDg(w) + .15, .03);   // линия у бордюра — по всему краю проезжей части, на въездах сама разрывается
       paint = paint * (1. - clamp(zm, 0., 1.)) + zb;
       { float ca = 1. - outCap; float rd = cd;   // развязки вокруг памятников: полоса, края; въезды без края
         float nc = max(max(step(aL, 2.6) * step(r, 41.1), step(nB, 3.7) * step(abs(w.x), 29.)), max(step(sB, 2.5) * step(abs(w.x), 29.), step(wB, 2.5) * step(abs(w.y), 29.)));
-        paint += ca * aaIn(rd - 3.3, .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1));
-        paint += aaIn(rd - 1.75, .03) + aaIn(rd - 4.85, .03) * (1. - nc); }
+        paint += ca * aaIn(rd - 3.3, .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1)) * (1. - clamp(zm, 0., 1.)); }   /* края развязки — общая линия у бордюра */
       { float tr = 0., du = 0.;   // следы жизни: колеи от шин и пыль у бордюров
         for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = abs((w.x - sg*w.y)*.70710678); float u = (w.x + sg*w.y)*.70710678; float on = step(15.9, r) * step(r, 35.8);
           tr += on * (smoothstep(.17, .0, abs(lat - .62)) + smoothstep(.17, .0, abs(lat - 1.72))) * (.5 + .5*bn(vec2(u*.6, lat*3.)));
@@ -731,7 +739,7 @@ for (let t = -23.4; t <= 23.4; t += 1.8) for (const o of [-1, 1]) { const off = 
   trees.push({ x: t, z: 29 + off, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: -29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }, { x: 29 + off, z: t, r: 0.32 + hr * 0.1, h: 0.7 + hr * 0.2 }); }
 { const inB = (x, z, m) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), sn = Math.sin(b.rot); return Math.abs(dx * c - dz * sn) < b.w / 2 + m && Math.abs(dx * sn + dz * c) < b.d / 2 + m; });
   for (let i = trees.length - 1; i >= 0; i--) { const t = trees[i];   // ни одного дерева на проезжей части, в доме и у телебашни
-    if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.3 + t.r) trees.splice(i, 1); } }
+    if ((Math.hypot(t.x, t.z) > 10.2 && roadSD(t.x, t.z) < 0.3) || !inBoard(t.x, t.z, 1.0) || inB(t.x, t.z, t.r * 0.6) || Math.hypot(t.x - TVP[0], t.z - TVP[1]) < 3.9 + t.r) trees.splice(i, 1); } }
 trees.forEach((tr, i) => { tr.sinkT = sinkT(tr.x, tr.z, i); tr.hide = Math.hypot(tr.x - I0.x, tr.z - I0.z) < 5.3; });   /* у места удара деревья не лезут тёмными пятнами в облёт */
 const treeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, emissive: 0x0b1610, emissiveIntensity: 1 });   /* тёмная сторона кроны не чёрная */
 treeMat.onBeforeCompile = sh => {   // в свете искры листва тёплая, бурая: зелёный в оранжевом свете давал салатовое пятно, бегущее за куполом
@@ -774,7 +782,7 @@ for (let x = -22.5; x <= 22.5; x += 3.6) for (const zz of [-29 - (NAV_HALF + 0.3
 for (let i = 0; i < 12; i++) { const a = (i + 0.5) / 12 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a + 2.356), Math.cos(a + 2.356))) < 0.35) continue; if (Math.hypot(Math.cos(a) * 9.75 - I0.x, Math.sin(a) * 9.75 - I0.z) < 3.8) continue; lamps.push({ x: Math.cos(a) * 9.75, z: Math.sin(a) * 9.75, h: 2.2, plaza: true }); }
 // фонари вдоль бульваров, у кольца и на аллеях; ни один не стоит на проезжей части, в доме или в дереве
 { const inBld = (x, z) => bld.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.rot), sn = Math.sin(b.rot); return Math.abs(dx * c - dz * sn) < b.w / 2 + 0.3 && Math.abs(dx * sn + dz * c) < b.d / 2 + 0.3; });
-  const add = (x, z, h) => { if (!inBoard(x, z, 1.2) || roadSD(x, z) < 0.12 || inBld(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 0.5)) return; lamps.push({ x, z, h, plaza: false }); };
+  const add = (x, z, h) => { if (!inBoard(x, z, 1.2) || roadSD(x, z) < 0.12 || inBld(x, z) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 0.5) || Math.hypot(x - TVP[0], z - TVP[1]) < 4.2) return; lamps.push({ x, z, h, plaza: false }); };
   for (let t = -22.5; t <= 22.5; t += 3.6) for (const o of [-1, 1]) { const off = o * (BLV_HALF + 0.3); add(t, 29 + off, 2.0); add(-29 + off, t, 2.0); add(29 + off, t, 2.0); }
   for (let i = 0; i < 16; i++) { const a = (i + 0.5) / 16 * Math.PI * 2; if (Math.abs(Math.sin(2 * a)) > 0.93) continue; add(Math.cos(a) * 16.05, Math.sin(a) * 16.05, 2.1); }   // внешний край кольца
   for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + Math.PI / 12; add(Math.cos(a) * 12.08, Math.sin(a) * 12.08, 1.7); }   // пешеходное кольцо у площади
@@ -1071,88 +1079,66 @@ function capPlinth(x, z, name, seed) {
 const landmarks = new THREE.Group(); scene.add(landmarks);
 function addLandmark(obj, x, z, name, base = 0) { obj.position.set(x, base, z); obj.userData.vz = name; obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); landmarks.add(obj); props.push({ obj, base, h: 50, sinkT: sinkT(x, z, props.length) }); }
 {
-  // телебашня по мотивам ташкентской: цоколь и стеклянный вестибюль, тренога из трёх гранёных опор с кольцами-связями
-  // и LED-гранью, светлый ствол с карнизами и рёбрами, светящаяся шахта лифта (к центру города — оттуда башню видит
-  // камера), двухъярусная гондола (смотровая площадка и ресторан), техярусы с тарелками антенн, мачта из трёх звеньев,
-  // красные заградительные огни. Снизу ствол подсвечен холодным светом (атрибут aUpl — по высоте).
+  // телебашня-«жемчужина», как на картинке человека: три колонны от цоколя до верхнего шара, три наклонные опоры
+  // к большому нижнему шару, бусины-шары между колоннами, верхний шар, малый шар и шпиль; шары розово-сиреневые
+  // в ромбах граней, с белыми поясками и поясом окон; колонны светлые с холодной подсветкой снизу; красные огни
   const tv = new THREE.Group();
-  const TV_FRONT = THREE.MathUtils.degToRad(50), UPL = new THREE.Color(0.3, 0.48, 1.0);
+  const TV_FRONT = THREE.MathUtils.degToRad(50), UPL = new THREE.Color(0.42, 0.34, 0.95);
   const withUpl = mat => { mat.userData.upl = true; mat.onBeforeCompile = sh => { sh.uniforms.uUpl = { value: UPL };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aUpl; varying float vUpl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUpl = aUpl;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vUpl; uniform vec3 uUpl;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uUpl * vUpl;'); }; return mat; };
-  const tvConc = withUpl(new THREE.MeshStandardMaterial({ color: 0xc6ccd5, roughness: 0.55, metalness: 0.2 }));
-  const tvWhite = withUpl(new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.42, metalness: 0.1 }));
-  const tvSteel = withUpl(new THREE.MeshStandardMaterial({ color: 0xa9b2bf, roughness: 0.35, metalness: 0.7 }));
-  const dishMat = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, roughness: 0.4, metalness: 0.1, side: THREE.DoubleSide });
-  const bandTV = (n, lit, off, base) => canvasTex(512, 64, (x, w, h) => { x.fillStyle = base; x.fillRect(0, 0, w, h);
-    for (let i = 0; i < n; i++) { x.fillStyle = hash1(i * 3.1 + 0.7) < 0.82 ? lit[Math.floor(hash1(i * 5.3) * lit.length)] : off; x.fillRect(i * w / n + 2, 7, w / n - 4, h - 14); } }, [2, 1]);
-  const winMat = new THREE.MeshStandardMaterial({ color: 0x1a2330, roughness: 0.12, metalness: 0.5, emissive: 0xffffff, emissiveIntensity: 1.5, emissiveMap: bandTV(32, ['#ffd49a', '#ffc070', '#ffe3bd'], '#26303f', '#06080c') });
-  const restMat = new THREE.MeshStandardMaterial({ color: 0x10243c, roughness: 0.1, metalness: 0.6, emissive: 0xffffff, emissiveIntensity: 1.3, emissiveMap: bandTV(40, ['#5fb4ff', '#7cc4ff', '#4aa0f0'], '#1d3250', '#050b14') });
-  const liftMat = new THREE.MeshStandardMaterial({ color: 0x161c26, roughness: 0.15, metalness: 0.4, emissive: 0xffffff, emissiveIntensity: 1.0,
-    emissiveMap: canvasTex(32, 256, (x, w, h) => { x.fillStyle = '#141a24'; x.fillRect(0, 0, w, h); for (let j = 0; j < 16; j++) { const k = hash1(j * 7.7); x.fillStyle = k < 0.6 ? '#f6c98a' : k < 0.8 ? '#a88a62' : '#2c3442'; x.fillRect(4, j * h / 16 + 2, w - 8, h / 16 - 4); } }, [1, 3]) });
-  const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.5, 3.2) });
+  const tvConc = withUpl(new THREE.MeshStandardMaterial({ color: 0xd6dbe3, roughness: 0.45, metalness: 0.25 }));
+  const tvWhite = withUpl(new THREE.MeshStandardMaterial({ color: 0xf0f2f6, roughness: 0.4, metalness: 0.15 }));
+  const tvSteel = withUpl(new THREE.MeshStandardMaterial({ color: 0xb4bcc8, roughness: 0.3, metalness: 0.75 }));
+  const pearlDraw = emit => (x, w, h) => {   // развёртка шара: ромбы граней, белые пояски, пояс окон у экватора
+    x.fillStyle = emit ? '#4a1030' : '#b03a74'; x.fillRect(0, 0, w, h);   /* розовые шары мягко светятся ночью */
+    if (!emit) for (let i = 0; i < 40; i++) for (let j = 0; j < 20; j++) { const k = hash1(i * 7.3 + j * 3.1); x.fillStyle = k < 0.3 ? '#b8407c' : k < 0.55 ? '#8a2459' : '#a5316b'; x.fillRect(i * w / 40, j * h / 20, w / 40 + 1, h / 20 + 1); }
+    x.strokeStyle = emit ? 'rgba(255,140,205,.5)' : '#efb6d3'; x.lineWidth = 3;
+    for (let k = -h; k < w + h; k += 42) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + h, h); x.stroke(); x.beginPath(); x.moveTo(k + h, 0); x.lineTo(k, h); x.stroke(); }
+    for (const v of [0.3, 0.7]) { x.fillStyle = emit ? 'rgba(255,170,220,.35)' : '#f3e7ee'; x.fillRect(0, h * v - 3, w, 6); }
+    for (let i = 0; i < 64; i++) { const lit = hash1(i * 3.7 + 0.4) < 0.8; x.fillStyle = emit ? (lit ? '#ffcf8a' : '#000') : (lit ? '#ffe5bd' : '#341629'); x.fillRect(i * w / 64 + 3, h * 0.47, w / 64 - 6, h * 0.06); }
+    x.fillStyle = emit ? '#000' : '#f6f2f4'; x.fillRect(0, h * 0.455, w, 5); x.fillRect(0, h * 0.535, w, 5); };
+  const pearlMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: canvasTex(1024, 512, pearlDraw(false)), roughness: 0.3, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.18,
+    emissive: 0xffffff, emissiveMap: canvasTex(1024, 512, pearlDraw(true)), emissiveIntensity: 1.1 });
   const redOn = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.4, 0.2) }), redDim = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 0.2, 0.1) });
   const polar = (a, r, y) => new V3(Math.cos(a) * r, y, Math.sin(a) * r);
   const T = (geo, mat, y = 0, x = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); tv.add(m); return m; };
-  const place = (m, p0, p1, out = new V3(1, 0, 0)) => { const yv = new V3().subVectors(p1, p0).normalize(), zv = out.clone().addScaledVector(yv, -out.dot(yv)).normalize(), xv = new V3().crossVectors(yv, zv);
-    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xv, yv, zv)); m.position.copy(p0).add(p1).multiplyScalar(0.5); tv.add(m); return m; };   // ось Y — от p0 к p1, грань +Z — наружу
-  const spanBox = (w, d, mat, p0, p1, out) => place(new THREE.Mesh(new THREE.BoxGeometry(w, p0.distanceTo(p1), d), mat), p0, p1, out);
-  const spanCyl = (r0, r1, seg, mat, p0, p1) => place(new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, p0.distanceTo(p1), seg), mat), p0, p1);
-  // цоколь и вестибюль
-  T(new THREE.CylinderGeometry(3.0, 3.06, 0.3, 64), stoneMat, 0.15);
-  T(new THREE.CylinderGeometry(2.3, 2.36, 0.22, 64), plasterMat, 0.41);
-  T(new THREE.CylinderGeometry(1.42, 1.42, 1.0, 48, 1, true), winMat, 1.02);
-  T(new THREE.CylinderGeometry(1.6, 1.6, 0.12, 48), tvWhite, 1.58);
-  // ствол: сужается кверху, карнизы через 2 ед., рёбра продолжают опоры, шахта лифта к зрителю
-  const SH0 = 0.5, SH1 = 24.2, rSh = y => 0.95 - 0.33 * (y - SH0) / (SH1 - SH0), YJ = 9.0, LEG_A = [TV_FRONT + Math.PI / 3, TV_FRONT - Math.PI / 3, TV_FRONT + Math.PI];
-  T(new THREE.CylinderGeometry(rSh(SH1), rSh(SH0), SH1 - SH0, 32), tvConc, (SH0 + SH1) / 2);
-  for (let y = 2.6; y < 23.6; y += 2.0) T(new THREE.CylinderGeometry(rSh(y) + 0.07, rSh(y) + 0.07, 0.12, 32), tvWhite, y);
-  for (const a of LEG_A) spanBox(0.16, 0.16, tvWhite, polar(a, rSh(YJ) + 0.04, YJ), polar(a, rSh(23.8) + 0.04, 23.8), polar(a, 1, 0));
-  spanBox(0.26, 0.06, liftMat, polar(TV_FRONT, rSh(1.9) + 0.02, 1.9), polar(TV_FRONT, rSh(23.4) + 0.02, 23.4), polar(TV_FRONT, 1, 0));
-  // тренога: гранёные опоры, башмаки, LED по наружной грани, два кольца-связи
-  const RB = 2.55, RJ = rSh(YJ) - 0.06, legR = y => lerp(RB, RJ, (y - 0.52) / (YJ - 0.52));
-  for (const a of LEG_A) {
-    const b = polar(a, RB, 0.52), top = polar(a, RJ, YJ), d = new V3().subVectors(top, b).normalize(), out = polar(a, 1, 0), n = out.clone().addScaledVector(d, -out.dot(d)).normalize();
-    spanCyl(0.46, 0.25, 6, tvConc, b, top);
-    T(new RoundedBoxGeometry(0.95, 0.3, 0.95, 2, 0.04), plasterMat, 0.67, b.x, b.z).rotation.y = -a;
-    spanBox(0.07, 0.04, ledMat, b.clone().addScaledVector(n, 0.47).addScaledVector(d, 0.35), top.clone().addScaledVector(n, 0.27).addScaledVector(d, -0.5), n);
-  }
-  for (const [y, tr] of [[3.6, 0.07], [6.4, 0.06]]) T(new THREE.TorusGeometry(legR(y), tr, 8, 64), tvSteel, y).rotation.x = Math.PI / 2;
-  // гондола: конус снизу, смотровая площадка (тёплые окна), ресторан (синее стекло), крыша
-  T(new THREE.CylinderGeometry(2.3, 0.68, 1.7, 48), tvWhite, 24.95);
-  T(new THREE.CylinderGeometry(2.46, 2.46, 0.16, 64), tvWhite, 25.88);
-  T(new THREE.CylinderGeometry(2.32, 2.32, 1.04, 64, 1, true), winMat, 26.48);
-  T(new THREE.CylinderGeometry(2.52, 2.52, 0.16, 64), tvWhite, 27.08);
-  T(new THREE.CylinderGeometry(2.2, 2.2, 0.88, 64, 1, true), restMat, 27.6);
-  T(new THREE.CylinderGeometry(2.34, 2.34, 0.16, 64), tvWhite, 28.12);
-  T(new THREE.CylinderGeometry(0.74, 2.06, 0.72, 48), tvConc, 28.56);
-  // верх ствола и техярусы с тарелками антенн
-  const U0 = 28.9, U1 = 36.3, rU = y => 0.58 - 0.18 * (y - U0) / (U1 - U0);
-  T(new THREE.CylinderGeometry(rU(U1), rU(U0), U1 - U0, 24), tvConc, (U0 + U1) / 2);
-  for (const y of [30.4, 31.8, 34.4]) T(new THREE.CylinderGeometry(rU(y) + 0.06, rU(y) + 0.06, 0.1, 24), tvWhite, y);
-  const dishG = new THREE.SphereGeometry(0.3, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.4), dishS = new THREE.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.4);
-  for (const [y, rp] of [[33.1, 1.04], [35.6, 0.8]]) { T(new THREE.CylinderGeometry(rp + 0.04, rp - 0.04, 0.1, 40), tvWhite, y); T(new THREE.TorusGeometry(rp, 0.022, 6, 48), tvSteel, y + 0.28).rotation.x = Math.PI / 2; }
-  for (let k = 0; k < 4; k++) { const a = TV_FRONT + 0.4 + k * Math.PI / 2; T(dishG, dishMat, 33.58, Math.cos(a) * 1.05, Math.sin(a) * 1.05).quaternion.setFromUnitVectors(new V3(0, 1, 0), polar(a, -1, 0)); }
-  for (const s of [-1, 1]) { const a = TV_FRONT + s * 0.8; T(dishS, dishMat, 36.0, Math.cos(a) * 0.78, Math.sin(a) * 0.78).quaternion.setFromUnitVectors(new V3(0, 1, 0), polar(a, -1, 0)); }
-  // мачта из трёх звеньев с муфтами и поясами
-  T(new THREE.CylinderGeometry(0.24, 0.32, 4.4, 16), tvSteel, 38.5);
-  for (let y = 37.2; y < 40.4; y += 0.8) { const r = 0.32 - 0.08 * (y - 36.3) / 4.4 + 0.02; T(new THREE.CylinderGeometry(r, r, 0.05, 16), tvWhite, y); }
-  T(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 16), tvWhite, 40.75);
-  T(new THREE.CylinderGeometry(0.14, 0.21, 4.0, 12), tvSteel, 42.85);
-  T(new THREE.CylinderGeometry(0.19, 0.19, 0.16, 12), tvWhite, 44.9);
-  T(new THREE.CylinderGeometry(0.05, 0.12, 3.25, 10), tvSteel, 46.6);
-  // заградительные огни: верх и край гондолы мигают, остальные горят ровно
+  const spanCyl = (r0, r1, seg, mat, p0, p1) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, p0.distanceTo(p1), seg), mat);
+    m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(p1, p0).normalize()); m.position.copy(p0).add(p1).multiplyScalar(0.5); tv.add(m); return m; };
+  // цоколь
+  T(new THREE.CylinderGeometry(3.45, 3.52, 0.3, 64), stoneMat, 0.15);
+  T(new THREE.CylinderGeometry(2.4, 2.46, 0.22, 64), plasterMat, 0.41);
+  // три колонны до верхнего шара и три наклонные опоры к нижнему шару, у земли — шары-опоры
+  const RC = 0.85, COL_A = [TV_FRONT + Math.PI / 3, TV_FRONT - Math.PI / 3, TV_FRONT + Math.PI], LEG_A = [TV_FRONT, TV_FRONT + 2 * Math.PI / 3, TV_FRONT - 2 * Math.PI / 3];
+  for (const a of COL_A) { const c = polar(a, RC, 0); T(new THREE.CylinderGeometry(0.34, 0.38, 26.6, 24), tvConc, 0.52 + 13.3, c.x, c.z); }
+  for (const a of LEG_A) { const b = polar(a, 3.25, 0.62), top = polar(a, 1.25, 7.8); spanCyl(0.36, 0.27, 20, tvConc, b, top); T(new THREE.SphereGeometry(0.42, 24, 16), tvWhite, 0.7, b.x, b.z); }
+  T(new THREE.TorusGeometry(RC, 0.1, 10, 48), tvWhite, 4.2).rotation.x = Math.PI / 2;
+  // большой нижний шар, бусины между колоннами, верхний шар
+  T(new THREE.SphereGeometry(2.55, 72, 48), pearlMat, 9.6);
+  T(new THREE.TorusGeometry(2.58, 0.07, 10, 120), tvWhite, 9.6).rotation.x = Math.PI / 2;
+  for (const y of [14.4, 17.0, 19.6, 22.2]) { T(new THREE.SphereGeometry(0.66, 36, 24), pearlMat, y); T(new THREE.TorusGeometry(RC + 0.02, 0.08, 8, 48), tvWhite, y - 0.75).rotation.x = Math.PI / 2; }
+  T(new THREE.SphereGeometry(2.15, 72, 48), pearlMat, 26.6);
+  T(new THREE.TorusGeometry(2.18, 0.06, 10, 120), tvWhite, 26.6).rotation.x = Math.PI / 2;
+  // над верхним шаром: ствол, малый шар, шпиль из трёх звеньев с муфтами
+  T(new THREE.CylinderGeometry(0.3, 0.42, 4.9, 24), tvConc, 31.05);
+  T(new THREE.SphereGeometry(0.75, 36, 24), pearlMat, 34.05);
+  T(new THREE.CylinderGeometry(0.16, 0.24, 5.0, 16), tvSteel, 37.2);
+  T(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 16), tvWhite, 39.72);
+  T(new THREE.CylinderGeometry(0.09, 0.15, 5.0, 12), tvSteel, 42.25);
+  T(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12), tvWhite, 44.8);
+  T(new THREE.CylinderGeometry(0.035, 0.08, 3.45, 10), tvSteel, 46.58);
+  // красные огни: верх и верхний шар мигают, остальные горят ровно
   const blink = new THREE.Group(); tv.add(blink);
   const lamp = (mat, grp, p, r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat); m.position.copy(p); grp.add(m); };
-  lamp(redOn, blink, new V3(0, 48.36, 0), 0.22);
-  for (let k = 0; k < 3; k++) lamp(redOn, blink, polar(TV_FRONT + k * 2 * Math.PI / 3, 2.26, 28.32), 0.15);
-  for (const s of [-1, 1]) { lamp(redDim, tv, polar(TV_FRONT + s * Math.PI / 2, 0.33, 40.86), 0.11); lamp(redDim, tv, polar(TV_FRONT + s * Math.PI / 2 + 0.3, 0.84, 35.74), 0.11); }
-  for (const a of LEG_A) lamp(redDim, tv, polar(a, RJ + 0.2, YJ + 0.2), 0.11);
+  lamp(redOn, blink, new V3(0, 48.4, 0), 0.2);
+  for (let k = 0; k < 3; k++) lamp(redOn, blink, polar(TV_FRONT + k * 2 * Math.PI / 3, 0.9, 28.58), 0.13);
+  for (const s of [-1, 1]) lamp(redDim, tv, polar(TV_FRONT + s * Math.PI / 2, 0.23, 39.72), 0.1);
+  for (const a of LEG_A) lamp(redDim, tv, polar(a, 1.45, 7.9), 0.1);
   tv.userData.blink = blink;
   // подсветка снизу: яркость по высоте над землёй (в координатах башни — не зависит от ухода в доску)
   tv.updateMatrixWorld(true); const _vt = new V3();
   tv.traverse(o => { if (!o.isMesh || !o.material.userData.upl) return; const g = o.geometry = o.geometry.clone(), pos = g.attributes.position, at = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) { const y = _vt.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y; at[i] = 0.03 + 0.55 * Math.exp(-y / 6.5) + 0.25 * Math.exp(-Math.abs(y - 24.6) / 1.1); }
+    for (let i = 0; i < pos.count; i++) { const y = _vt.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y; at[i] = 0.03 + 0.55 * Math.exp(-y / 6.5) + 0.2 * Math.exp(-Math.abs(y - 12.6) / 1.2) + 0.2 * Math.exp(-Math.abs(y - 29.0) / 1.2); }
     g.setAttribute('aUpl', new THREE.BufferAttribute(at, 1)); });
   addLandmark(tv, TVP[0], TVP[1], 'Телебашня');
   capPlinth(-29, -29, 'Постамент часовой башни', 3); capPlinth(29, -29, 'Постамент обелиска', 7);
@@ -1195,12 +1181,21 @@ function addLandmark(obj, x, z, name, base = 0) { obj.position.set(x, base, z); 
 // Фаза растёт с пройденным путём — ноги не скользят. Пешеход идёт 1–1,8 м/с в пересчёте на рост фигурки,
 // держится правой стороны, на конце тротуара разворачивается лицом по ходу. На подиум павильона никто не заходит.
 const walkPaths = [];
+// прохожие идут только по тротуару: где дорожка выходит на проезжую часть (у развязок проспект сливается с бульваром),
+// она обрывается — там прохожие разворачиваются; людей на куске — по его длине
+function walkOnSidewalk(a, b, nAll, lat) {
+  const L = a.distanceTo(b), n = Math.ceil(L / 0.1); let s0 = null;
+  for (let i = 0; i <= n; i++) { const p = a.clone().lerp(b, i / n), ok = roadSD(p.x, p.z) > 0.35 + lat;
+    if (ok && s0 === null) s0 = i;
+    if ((!ok || i === n) && s0 !== null) { const e = ok ? i : i - 1, pa = a.clone().lerp(b, s0 / n), pb = a.clone().lerp(b, e / n), len = pa.distanceTo(pb);
+      if (len > 2.5) walkPaths.push({ poly: new Poly([pa, pb]), n: Math.max(2, Math.round(nAll * len / L)), lat, bounce: true }); s0 = null; } }
+}
 { const ring = []; for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2; ring.push(new V3(Math.cos(a) * 11.4, 0, Math.sin(a) * 11.4)); } walkPaths.push({ poly: new Poly(ring, true), n: 110, lat: 0.42 }); }
 for (const [sx, sz] of ARMS) {
   const ax = new V3(sx * R2, 0, sz * R2), nrm = new V3(-ax.z, 0, ax.x);
-  for (const side of [-1, 1]) { const off = AV_HALF + 0.67; const a = ax.clone().multiplyScalar(16.4).addScaledVector(nrm, off * side), b = ax.clone().multiplyScalar(35.4).addScaledVector(nrm, off * side); walkPaths.push({ poly: new Poly([a, b]), n: 34, lat: 0.15, bounce: true }); }   /* между деревьями у бордюра и фасадами */
+  for (const side of [-1, 1]) { const off = AV_HALF + 0.67; const a = ax.clone().multiplyScalar(16.4).addScaledVector(nrm, off * side), b = ax.clone().multiplyScalar(35.4).addScaledVector(nrm, off * side); walkOnSidewalk(a, b, 34, 0.15); }   /* между деревьями у бордюра и фасадами */
 }
-for (const zz of [-29 - (NAV_HALF + 0.9), -29 + (NAV_HALF + 0.9)]) walkPaths.push({ poly: new Poly([new V3(-23.4, 0, zz), new V3(23.4, 0, zz)]), n: 40, lat: 0.12, bounce: true });
+for (const zz of [-29 - (NAV_HALF + 0.9), -29 + (NAV_HALF + 0.9)]) walkOnSidewalk(new V3(-23.4, 0, zz), new V3(23.4, 0, zz), 40, 0.12);
 for (const al of ALLEY) { const [x0, z0] = onAlley(al, al.a + 0.4, 0), [x1, z1] = onAlley(al, al.b - 0.4, 0); walkPaths.push({ poly: new Poly([new V3(x0, 0, z0), new V3(x1, 0, z1)]), n: Math.max(2, Math.round((al.b - al.a) / 5)), lat: 0.5, bounce: true }); }   /* гуляют по аллеям */
 const walkers = [];
 walkPaths.forEach((wp, pi) => { for (let i = 0; i < wp.n; i++) { const h = hash1(pi * 31.7 + i * 1.37); walkers.push({ wp, s0: h * wp.poly.L, v: (0.42 + hash1(i * 7.1 + pi) * 0.32) * (hash1(i * 2.3 + pi * 5) < 0.5 ? -1 : 1), lane: 0.03 + hash1(i * 4.9 + pi) * wp.lat, b: 0.7 + hash1(i * 9.7 + pi * 2) * 0.6 }); } });
@@ -2169,7 +2164,7 @@ function collide(t) {
   if (p.y < 0.5) hits.push('low');
   for (const b of bld) if (!b.drop && b.sinkT > t && insideBox(p, b, 0.35)) { hits.push('bld'); break; }
   if (Math.hypot(p.x, p.z) < 7.2 && p.y < 11) hits.push('pav');
-  if (Math.hypot(p.x - TVP[0], p.z - TVP[1]) < 3.2 && p.y < 50) hits.push('tv');
+  if (Math.hypot(p.x - TVP[0], p.z - TVP[1]) < 3.9 && p.y < 50) hits.push('tv');
   for (const [x, z] of [[-29, -29], [29, -29]]) if (Math.hypot(p.x - x, p.z - z) < CAP_ISL + 0.3 && p.y < 11) hits.push('monument');
   for (const tr of trees) if (!tr.hide && Math.hypot(p.x - tr.x, p.z - tr.z) < tr.r + 0.35 && p.y < tr.h + tr.r * 2 + 0.4) { hits.push('tree'); break; }
   let occl = 0; const look = c.look; for (const b of bld) if (!b.drop && b.sinkT > t && segHitsBox(p, look, b)) { occl = 1; break; }
@@ -2205,7 +2200,7 @@ async function init() {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
     audio: window.__AUDIO || [], saveQuality: window.__SAVEQ || 32,
-    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD, lamps, followers,
+    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD, lamps, followers, roadSD, walkersN: walkers.length,
       chaseAt: (i, t) => { const sp = SparkTmp(); sparkState(t, sp, false); const p = new V3(); chasePos(followers[i], t, p, sp); return [p.x, p.z]; },
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value,
