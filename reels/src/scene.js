@@ -2232,7 +2232,8 @@ async function init() {
       fog: () => scene.fog.density, logo: () => U.uLogo.value,
       peopleNear: R => { let n = 0; const m = new THREE.Matrix4(), p = new V3(), q = new THREE.Quaternion(), sc = new V3(); for (let i = 0; i < people.count; i++) { people.getMatrixAt(i, m); m.decompose(p, q, sc); if (sc.x > 0.05 && Math.hypot(p.x, p.z) < R) n++; } return n; } },
   };
-  if (window.__WARM) { const a = performance.now(); await warmUp(); log('warm-up', Math.round(performance.now() - a), 'ms, shaders', renderer.info.programs.length); }   // только собранные страницы; рендер MP4 (dev.html) — как раньше
+  if (window.__WARM) { const a = performance.now(); await warmUp(); log('warm-up', Math.round(performance.now() - a), 'ms, shaders', renderer.info.programs.length);   // только собранные страницы; рендер MP4 (dev.html) — как раньше
+    QUALITY = 1; }   // первый кадр — черновой: панель и страница просмотра сразу рисуют свой, а 24 подкадра в 4K лишь задерживали открытие
   renderFrame(0);
   window.sceneReady = true; log('ready');
 }
