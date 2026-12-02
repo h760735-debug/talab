@@ -35,7 +35,58 @@ assert '</script' not in scene and '</script' not in editor
 # 4K при 60 к/с — уровень H.264 5.2; поток ~16 Мбит/с на каждые 1080p пикселей (4K ≈ 64 Мбит/с, а не 240)
 _codecs = "for (const [codec, mbit] of [['avc1.640033', 60], ['avc1.64002A', 45], ['avc1.640028', 16]]) {"
 assert editor.count(_codecs) == 1
-editor = editor.replace(_codecs, "for (const [codec, mbit] of (px > 1.5 ? [['avc1.640034', 16], ['avc1.640033', 16], ['avc1.64002A', 16]] : [['avc1.640033', 60], ['avc1.64002A', 45], ['avc1.640028', 16]])) {")
+editor = editor.replace(_codecs, "for (const [codec, mbit] of (px > 1.5 ? [['avc1.640034', 16], ['avc1.640033', 16], ['avc1.64002A', 16]] : [['avc1.640033', 30], ['avc1.64002A', 30], ['avc1.640028', 16]])) {")   # 1080p: 30 Мбит/с (~270 МБ), а не 60
+
+# ---- плавность (круг 16): сцена собрана в 4K, а кадр на экране ~500 точек в ширину. Просмотр, перемотка, пауза,
+# поиск видимых предметов и замер компьютера рисуются в размере окна кадра; полный размер (Full HD или 4K на выбор) —
+# только «Сохранить видео» и «Плавный просмотр». Каждая заплатка находит своё место в панели ровно один раз.
+def patch(old, new):
+    global editor
+    assert editor.count(old) == 1, 'панель: не найдено место заплатки: ' + old[:70]
+    editor = editor.replace(old, new)
+
+patch("  #vz-q-h { color:var(--mute); font-size:12px; font-weight:500; }",
+      "  #vz-q-h { color:var(--mute); font-size:12px; font-weight:500; }\n"
+      "  #vz-res { display:flex; flex-direction:column; gap:6px; }\n  #vz-res .vz-seg button { padding:7px 4px; font-size:12.5px; }\n"
+      "  #vz-res-h { color:var(--mute); font-size:12px; font-weight:500; }")
+patch('      <button class="vz-btn main" id="vz-save">Сохранить видео</button>',
+      '      <div id="vz-res"><p class="vz-h" style="margin:0">Размер видео</p><div class="vz-seg" id="vz-res-seg"></div><div id="vz-res-h"></div></div>\n'
+      '      <button class="vz-btn main" id="vz-save">Сохранить видео</button>')
+patch("const PKEY = 'vzx:' + (sc.title || location.pathname) + ':' + sc.frames;",
+      "const PKEY = 'vzx:' + (sc.title || location.pathname) + ':' + sc.frames + ':превью';   // замер компьютера — в размере превью, старый (в 4K) не берём")
+patch("  const px = (sc.width * sc.height) / (1920 * 1080);",
+      "  useSave(); encW = sc.canvas.width; encH = sc.canvas.height;   // кадры ролика — в выбранном размере\n  const px = (encW * encH) / (1920 * 1080);")
+patch("    const c = { codec, width: sc.width, height: sc.height, bitrate:",
+      "    const c = { codec, width: encW, height: encH, bitrate:")
+patch("  if (!config) { status.textContent = 'Кодек видео недоступен в этом браузере.'; return null; }",
+      "  if (!config) { usePreview(); status.textContent = 'Кодек видео недоступен в этом браузере.'; return null; }")
+patch("    for (let n = 0; n < total; n++) {",
+      "    const tSave = performance.now();\n    for (let n = 0; n < total; n++) {")
+patch("      status.textContent = `${label}: кадр ${n + 1} из ${total}`;",
+      "      status.textContent = `${label}: кадр ${n + 1} из ${total}` + etaText(n + 1, total, tSave);")
+patch("  busy = false; setButtons(false); frame = keep;\n  return chunks;",
+      "  usePreview(); busy = false; setButtons(false); frame = keep;\n  return chunks;")
+patch("video: { codec: 'avc', width: sc.width, height: sc.height }",
+      "video: { codec: 'avc', width: encW, height: encH }")
+patch("setMode('scene'); renderList(); renderShotMarks(); renderQ(); refresh();", r"""// ---- talab: превью под окно кадра, сохранение — в выбранном размере (заплатка tools/build.py) ----
+let encW = sc.width, encH = sc.height, saveK = +(store.get('vzx:saveK') || 0.5);
+const SAVE_KS = [[0.5, 'Full HD 1080×1920', 'Быстрее. Максимум Instagram Reels — как готовый MP4.'], [1, '4K 2160×3840', 'В 4 раза больше точек: сохраняется заметно дольше.']];
+if (!SAVE_KS.some(([k]) => k === saveK)) saveK = 0.5;
+const prevK = () => { const r = frameBox.getBoundingClientRect(), need = (Math.max(r.height, 120) * (window.devicePixelRatio || 1)) / sc.height; return Math.min(1, Math.max(0.15, Math.ceil(need * 16) / 16)); };
+function usePreview() { if (sc.setRenderScale) sc.setRenderScale(prevK()); }
+function useSave() { if (sc.setRenderScale) sc.setRenderScale(saveK); }
+function etaText(d, T, t0) { if (d < 20) return ''; const s = ((performance.now() - t0) / d) * (T - d) / 1000; return s >= 90 ? ` · осталось ~${Math.ceil(s / 60)} мин` : ` · осталось ~${Math.max(1, Math.ceil(s))} с`; }
+function renderRes() {
+  const box = $('vz-res-seg'); if (!box) return; box.innerHTML = '';
+  SAVE_KS.forEach(([k, label]) => { const b = el('button', { 'aria-pressed': String(saveK === k) }, label);
+    b.addEventListener('click', () => { if (busy || saveK === k) return; saveK = k; store.set('vzx:saveK', k); invalidate(); renderRes(); });
+    box.appendChild(b); });
+  const cur = SAVE_KS.find(([k]) => k === saveK); $('vz-res-h').textContent = cur ? cur[2] : '';
+}
+renderRes(); usePreview();
+{ let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (busy || !sc.renderScale || Math.abs(prevK() - sc.renderScale()) < 1e-3) return; usePreview(); if (!playing && !smooth) refresh(); }, 200); }); }
+window.vizaviSize = () => ({ canvas: [sc.canvas.width, sc.canvas.height], full: [sc.width, sc.height], saveK, enc: [encW, encH] });
+setMode('scene'); renderList(); renderShotMarks(); renderQ(); refresh();""")
 
 def page(importmap):
     return f'''<!doctype html>
@@ -50,7 +101,7 @@ def page(importmap):
 <script type="importmap">{json.dumps({"imports": importmap})}</script>
 </head>
 <body>
-<script>window.__FPS = {fps}; window.__SCALE = {scale}; window.__SAVEQ = {saveq};
+<script>window.__FPS = {fps}; window.__SCALE = {scale}; window.__SAVEQ = {saveq}; window.__WARM = 1;
 window.__FONTS = {json.dumps(fonts)};
 window.__AUDIO = {json.dumps(audio, ensure_ascii=False)};</script>
 <script type="module">
@@ -112,7 +163,7 @@ body > canvas {{ display: none; }}
 <div class="bar"><button id="play" type="button" aria-label="Смотреть" disabled>{play_svg}</button><input id="seek" type="range" min="0" max="4319" value="0" aria-label="Перемотка" disabled><time id="clock">0:00 / 1:12</time></div>
 <p class="note">Ролик рисуется прямо в браузере, поэтому на слабом телефоне может идти рывками. Готовый файл MP4 приходит в чат.</p>
 <script type="importmap">{json.dumps({"imports": importmap})}</script>
-<script>window.__FPS = {fps}; window.__SCALE = 0.5; window.__SUB = 1;
+<script>window.__FPS = {fps}; window.__SCALE = 0.5; window.__SUB = 1; window.__WARM = 1;
 window.__FONTS = {json.dumps(fonts)};
 window.__AUDIO = [{json.dumps({"name": "Звук", "src": mixsrc})}];</script>
 <script type="module">

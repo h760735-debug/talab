@@ -91,6 +91,15 @@ const rtOpt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer
 const rtScene = new THREE.WebGLRenderTarget(RW, RH, { ...rtOpt, depthBuffer: true });
 const rtAcc = new THREE.WebGLRenderTarget(RW, RH, rtOpt);
 const bl = []; { let w = RW >> 1, h = RH >> 1; for (let i = 0; i < 6; i++) { bl.push({ d: new THREE.WebGLRenderTarget(w, h, rtOpt), u: new THREE.WebGLRenderTarget(w, h, rtOpt), w, h }); w = Math.max(2, w >> 1); h = Math.max(2, h >> 1); } }
+// размер, в котором кадр рисуется сейчас (CW×CH): панель показывает превью под размер окна на экране, а сохраняет
+// в полном размере RW×RH или его доле. При k = 1 всё как раньше; от k зависят только число пикселей и их размер.
+let CW = RW, CH = RH;
+function setRenderScale(k) {
+  k = clamp(k, 0.02, 1); const w = Math.max(16, Math.round(RW * k)), h = Math.max(16, Math.round(RH * k));
+  if (w === CW && h === CH) return; CW = w; CH = h;
+  renderer.setSize(CW, CH, false); rtScene.setSize(CW, CH); rtAcc.setSize(CW, CH);
+  let bw = CW >> 1, bh = CH >> 1; for (const b of bl) { b.d.setSize(bw, bh); b.u.setSize(bw, bh); b.w = bw; b.h = bh; bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1); }
+}
 const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
 const postMat = (fs, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, ...extra });
 const mAcc = postMat(`uniform sampler2D tSrc; uniform float uW; varying vec2 vUv;
@@ -1266,6 +1275,7 @@ vec3 gait(vec3 p, float lb, vec4 wk, float isN) {
   diffuseColor.rgb = partCol;`)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= partCol;'); };
 const people = new THREE.InstancedMesh(personGeo, personMat, NP); people.castShadow = true;
+const pplKind = new Uint8Array(NP);   // для проверок: кто стоит под номером k в этом кадре (0 прохожий, 1 бегущий за искрой, 2 поток к павильону)
 const PEOPLE_PAL = [[0.9, 0.9, 0.92], [0.8, 0.77, 0.7], [0.16, 0.22, 0.42], [0.62, 0.14, 0.14], [0.52, 0.34, 0.24], [0.86, 0.6, 0.2], [0.24, 0.24, 0.26], [0.1, 0.1, 0.11], [0.42, 0.58, 0.86], [0.62, 0.3, 0.46]];   // одежда разных цветов: много тёмного, несколько ярких
 const _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _pd = new V3();
 // фигурка смотрит по ходу; amp — размах шага (0 стоит), run — бег (наклон, частый высокий шаг)
@@ -1495,7 +1505,7 @@ const _wa = new V3(), _wb = new V3(), _cs = { x: 0, z: 0, yaw: 0, ph: 0, sp: 0 }
 function setPeople(t, w) {
   let k = 0;
   const fadeEnd = 1 - sstep(53.4, 54.4, t), cr = S.crowd;
-  const hide = () => { people.setMatrixAt(k, ZERO); walkAttr.setXYZW(k, 0, 0, 0, 1); k++; };
+  const hide = () => {};   // невидимых не рисуем: видимые лежат подряд, в конце people.count = их число (нулевые фигурки тоже не давали пикселей, но видеокарта считала их вершины)
   for (const wk of walkers) {
     const su = wk.s0 + wk.v * w;
     walkerAt(wk, su, _p);
@@ -1509,7 +1519,7 @@ function setPeople(t, w) {
     const scB = 0.86 + 0.2 * hash1(wk.s0 * 5.3), ph = 2 * Math.PI * (Math.abs(wk.v) * w + wk.s0) / (0.62 * scB);
     people.setMatrixAt(k, person(_v, scB * Math.sqrt(a), ph, 0, 1)); walkAttr.setXYZW(k, ph, 1, 0, 1);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(wk.s0 * 3.7) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
-    people.setColorAt(k, _c); k++;
+    people.setColorAt(k, _c); pplKind[k++] = 0;
   }
   for (let fi = 0; fi < followers.length; fi++) { const f = followers[fi];
     const a = sstep(f.J, f.J + 0.8, t) * cr * (t > 10.4 ? 1 : 0);
@@ -1528,9 +1538,10 @@ function setPeople(t, w) {
     const cheer = tSet < 1e8 && hash1(f.wob * 3.3) < 0.72 ? sstep(c0, c0 + 0.45, t) * sf : 0;   // после вспышки ликуют (кто прибежал позже — встав на место)
     const amp = Math.max(sat(spd / 0.6), 0.14 * sf * (1 - cheer));   // стоя переминаются (фаза растёт в симуляции)
     _p.y += 0.03 * cheer * Math.abs(Math.sin(t * 6.5 + f.wob * 4));   // подпрыгивают
+    if (a * fadeEnd <= 1e-7) continue;   // исчезли (масштаб 0): не рисуем
     people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fadeEnd), ph, run, amp)); walkAttr.setXYZW(k, ph, amp, run, 1 - cheer);
     { const c3 = PEOPLE_PAL[Math.floor(hash1(f.wob * 7.1) * PEOPLE_PAL.length)]; _c.setRGB(c3[0], c3[1], c3[2]); }
-    people.setColorAt(k, _c); k++;
+    people.setColorAt(k, _c); pplKind[k++] = 1;
   }
   for (const st of streams) {
     const a = sstep(T_IGNITE + 0.2, T_IGNITE + 1.2, t) * fadeEnd * cr;
@@ -1541,9 +1552,11 @@ function setPeople(t, w) {
     _p.set(sx * R2 * u, 0, sz * R2 * u); _p.x += -sz * R2 * st.lat; _p.z += sx * R2 * st.lat; _p.y = groundY(_p.x, _p.z);
     _v.set(-sx * R2, 0, -sz * R2);
     const scB = 0.86 + 0.2 * hash1(st.lat * 9.1), ph = 2 * Math.PI * dist / (0.85 * scB);
+    if (a * fade <= 1e-7) continue;   // за пределами своего участка проспекта (масштаб 0): не рисуем
     people.setMatrixAt(k, person(_v, scB * Math.sqrt(a * fade), ph, 0.45, 1)); walkAttr.setXYZW(k, ph, 1, 0.45, 1);
-    { const c3 = PEOPLE_PAL[Math.floor(hash1(st.lat * 3.3 + st.s0) * PEOPLE_PAL.length)]; people.setColorAt(k, _c.setRGB(c3[0], c3[1], c3[2])); } k++;
+    { const c3 = PEOPLE_PAL[Math.floor(hash1(st.lat * 3.3 + st.s0) * PEOPLE_PAL.length)]; people.setColorAt(k, _c.setRGB(c3[0], c3[1], c3[2])); } pplKind[k++] = 2;
   }
+  people.count = k;   // рисуются только видимые
   people.instanceMatrix.needsUpdate = true; walkAttr.needsUpdate = true; if (people.instanceColor) people.instanceColor.needsUpdate = true;
 }
 
@@ -1965,7 +1978,7 @@ function applyCamera(c, t, k, N, jitter) {
   }
   camera.position.copy(pos); camera.up.copy(uu); camera.lookAt(look);
   camera.near = Math.max(0.05, fd * 0.01); camera.far = 4000; camera.updateProjectionMatrix();
-  if (jitter && N > 1) camera.setViewOffset(RW, RH, halton(k + 1, 2) - 0.5, halton(k + 1, 3) - 0.5, RW, RH); else camera.clearViewOffset();
+  if (jitter && N > 1) camera.setViewOffset(CW, CH, halton(k + 1, 2) - 0.5, halton(k + 1, 3) - 0.5, CW, CH); else camera.clearViewOffset();   // сдвиг на полпикселя того размера, в котором рисуем
   return { focus: look, fd };
 }
 
@@ -2085,7 +2098,7 @@ function setTime(t, k = 0, N = 1, jitter = false) {
   camera.updateMatrixWorld(); for (const tx of texts) if (tx.follow && tx.group.visible) tx.placeFollow(t, camera, cam.fd);
   setTrail(t, camera.position);
   dustMat.uniforms.uCam.value.copy(camera.position); dustMat.uniforms.uT.value = w; dustMat.uniforms.uSpark.value.copy(s.pos); dustMat.uniforms.uNeonP.value.copy(SIGN_POS); dustMat.uniforms.uNeonI.value = Math.min(1.2, neonFn(t) * 0.5) * (t < 47.5 ? 1 : 0); dustMat.uniforms.uSparkDir.value.copy(s.dir); dustMat.uniforms.uSpd.value = clamp(s.speed / 12, 0, 1) * s.vis * (t > T_SLOW_END ? 1 : 0);
-  dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = RH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  dustMat.uniforms.uGain.value = S.haze * (1 - sstep(50, 52.5, t)); dustMat.uniforms.uScale.value = CH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   { const dc = camera.position.distanceTo(s.pos); sparkGlow.scale.setScalar(clamp(dc * 0.22, 1.3, 5.5) * s.vis); }   /* ореол не растёт в «зону» на общих планах */
   { sparkFlame.visible = s.vis > 0.01; sparkFlame.position.copy(s.pos); sparkFlame.scale.setScalar(SPARK_R * 1.02 * s.vis);
     flameMat.uniforms.uT.value = w; flameMat.uniforms.uI.value = S.spark * (t < 7.05 ? 0 : 1) * (0.85 + 0.6 * Math.exp(-Math.max(0, t - T_IMPACT) * 3) * (t > T_IMPACT ? 1 : 0));
@@ -2119,7 +2132,7 @@ function renderFrame(n) {
     if (overlay.children.some(o => o.visible && o.isGroup)) { renderer.clearDepth(); renderer.render(overlay, camera); }   /* надписи поверх сцены */
     mAcc.uniforms.tSrc.value = rtScene.texture; mAcc.uniforms.uW.value = 1 / N; pass(mAcc, rtAcc);
   }
-  mPre.uniforms.tSrc.value = rtAcc.texture; mPre.uniforms.uTex.value.set(1 / RW, 1 / RH); pass(mPre, bl[0].d);
+  mPre.uniforms.tSrc.value = rtAcc.texture; mPre.uniforms.uTex.value.set(1 / CW, 1 / CH); pass(mPre, bl[0].d);
   for (let i = 1; i < bl.length; i++) { mDown.uniforms.tSrc.value = bl[i - 1].d.texture; mDown.uniforms.uTex.value.set(1 / bl[i - 1].w, 1 / bl[i - 1].h); pass(mDown, bl[i].d); }
   for (let i = bl.length - 2; i >= 0; i--) { mUp.uniforms.tLow.value = (i === bl.length - 2 ? bl[i + 1].d : bl[i + 1].u).texture; mUp.uniforms.tCur.value = bl[i].d.texture; mUp.uniforms.uTex.value.set(1 / bl[i + 1].w, 1 / bl[i + 1].h); pass(mUp, bl[i].u); }
   const t = n / (FPS * SLOWK);
@@ -2128,6 +2141,18 @@ function renderFrame(n) {
   pass(mFinal, null);
 }
 function aimCamera(n) { setTime(n / (FPS * SLOWK), 0, 1, false); }
+// Все шейдеры и текстуры — при загрузке. Иначе предмет, впервые попавший в кадр (искра, удар, ворота, надписи, финал),
+// на долю секунды останавливает просмотр, пока видеокарта собирает его шейдер. Кадры прогрева крошечные, на картинку не влияют.
+async function warmUp() {
+  const k0 = CW / RW, q0 = QUALITY; QUALITY = 1; setRenderScale(160 / RH);
+  renderer.setRenderTarget(rtScene);   // тот же вариант шейдеров, что при настоящей отрисовке (в буфер кадра)
+  try { await renderer.compileAsync(scene, camera); await renderer.compileAsync(overlay, camera); }   // видеокарта собирает шейдеры параллельно
+  catch (e) { renderer.compile(scene, camera); renderer.compile(overlay, camera); }
+  renderer.setRenderTarget(null);
+  for (const t of [0.5, 3, 6, 7.3, 8.05, 8.3, 9.5, 11, 13, 14.4, 18.5, 21.7, 24, 27, 30, 34, 38, 40, 44, 46, 47.6, 47.8, 48.1, 48.6, 49.5, 51, 52.6, 53.5, 54.3, 55, 57.5])
+    renderFrame(Math.round(t * FPS * SLOWK));
+  QUALITY = q0; setRenderScale(k0);
+}
 
 // ---------------------------------------------------------------- панель
 const sceneKnobs = [
@@ -2199,13 +2224,15 @@ async function init() {
   window.vizaviScene = {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
+    setRenderScale, renderScale: () => CW / RW,   // доля полного размера, в которой рисуется кадр (width/height — всегда полный размер)
     audio: window.__AUDIO || [], saveQuality: window.__SAVEQ || 32,
-    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD, lamps, followers, roadSD, walkersN: walkers.length,
+    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD, lamps, followers, roadSD, walkersN: walkers.length, renderer, pplKind,
       chaseAt: (i, t) => { const sp = SparkTmp(); sparkState(t, sp, false); const p = new V3(); chasePos(followers[i], t, p, sp); return [p.x, p.z]; },
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value,
-      peopleNear: R => { let n = 0; const m = new THREE.Matrix4(), p = new V3(), q = new THREE.Quaternion(), sc = new V3(); for (let i = 0; i < NP; i++) { people.getMatrixAt(i, m); m.decompose(p, q, sc); if (sc.x > 0.05 && Math.hypot(p.x, p.z) < R) n++; } return n; } },
+      peopleNear: R => { let n = 0; const m = new THREE.Matrix4(), p = new V3(), q = new THREE.Quaternion(), sc = new V3(); for (let i = 0; i < people.count; i++) { people.getMatrixAt(i, m); m.decompose(p, q, sc); if (sc.x > 0.05 && Math.hypot(p.x, p.z) < R) n++; } return n; } },
   };
+  if (window.__WARM) { const a = performance.now(); await warmUp(); log('warm-up', Math.round(performance.now() - a), 'ms, shaders', renderer.info.programs.length); }   // только собранные страницы; рендер MP4 (dev.html) — как раньше
   renderFrame(0);
   window.sceneReady = true; log('ready');
 }
