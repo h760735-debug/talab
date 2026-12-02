@@ -223,23 +223,32 @@ boardMat.onBeforeCompile = sh => {
       float aL = min(abs((w.x - w.y)*.70710678), abs((w.x + w.y)*.70710678));
       float nB = abs(w.y + 29.), sB = abs(w.y - 29.), wB = abs(abs(w.x) - 29.);
       float inN = step(abs(w.x), 23.9), inW = step(abs(w.y), 23.9);
-      for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float u = (w.x + sg*w.y)*.70710678;
+      // зебры: прямоугольник строго поперёк дороги, полосы вдоль движения — симметрично от оси, целые, с отступом
+      // от бордюров; разметка под зеброй не рисуется; зебры не стоят там, где дороги сливаются у развязок
+      float zm = 0., zb = 0.;
+      for (int k = 0; k < 2; k++) { float sg = k == 0 ? 1. : -1.; float lat = (w.x - sg*w.y)*.70710678; float us = (w.x + sg*w.y)*.70710678, u = abs(us);
         float on = step(15.9, r) * step(r, 35.8);
-        paint += on * step(abs(lat), .045) * step(.45, fract(u/1.1));
+        paint += on * step(abs(lat), .045) * step(.45, fract(us/1.1));
         paint += on * step(abs(abs(lat) - 2.3), .028);
-        paint += step(abs(lat), 2.3) * (step(16.1, r) * step(r, 16.9) + step(34.6, r) * step(r, 35.4)) * step(.5, fract(lat/.34)); }   // зебры у кольца и у развязки
+        zb += (step(abs(u - 16.6), .45) + step(abs(u - 31.5), .45)) * step(abs(lat), 2.21) * step(.25, abs(fract(lat/.34) - .5));   // у кольца и перед развязкой
+        zm = max(zm, step(abs(lat), 2.6) * (step(abs(u - 16.6), .6) + step(abs(u - 31.5), .6))); }
       paint += inN * (step(nB, .03) + step(abs(nB - .09), .03)) ;                                       // двойная сплошная северного бульвара
       paint += inN * step(abs(nB - 1.8), .035) * step(.45, fract(w.x/1.1)) + inN * step(abs(nB - 3.45), .03);
       paint += inN * step(sB, .045) * step(.45, fract(w.x/1.1)) + inN * step(abs(sB - 2.27), .03);
       paint += inW * step(wB, .045) * step(.45, fract(w.y/1.1)) + inW * step(abs(wB - 2.27), .03);
-      paint += step(abs(w.x), 23.4) * step(22.6, abs(w.x)) * (step(nB, 3.45) + step(sB, 2.27)) * step(.5, fract(w.y/.34));   // зебры у развязок
-      paint += step(abs(w.y), 23.4) * step(22.6, abs(w.y)) * step(wB, 2.27) * step(.5, fract(w.x/.34));
+      { float zx = step(abs(abs(w.x) - 19.5), .45), zy = step(abs(abs(w.y) - 19.5), .45);   // зебры бульваров — дальше от развязок, где к ним примыкают проспекты
+        zb += zx * (step(abs(w.y + 29.), 3.23) * step(.25, abs(fract((w.y + 29.)/.34) - .5)) + step(abs(w.y - 29.), 2.21) * step(.25, abs(fract((w.y - 29.)/.34) - .5)));
+        zb += zy * step(wB, 2.21) * step(.25, abs(fract((abs(w.x) - 29.)/.34) - .5));
+        zm = max(zm, step(abs(abs(w.x) - 19.5), .6) * max(step(nB, 3.7), step(sB, 2.5)));
+        zm = max(zm, step(abs(abs(w.y) - 19.5), .6) * step(wB, 2.5)); }
       { float ang = atan(w.y, w.x), ra = step(12.4, r) * step(r, 15.6);   // кольцо вокруг площади
         float mouth = step(aL, 2.6);
         paint += ra * step(abs(r - 14.), .04) * step(.45, fract(ang * 14. / 1.1));
         paint += step(abs(r - 12.55), .03) + step(abs(r - 15.45), .03) * (1. - mouth);
-        float ax = min(abs(w.x), abs(w.y));   // четыре перехода через кольцо к площади
-        paint += ra * step(ax, .5) * step(.5, fract(r/.34)); }
+        float ax = min(abs(w.x), abs(w.y));   // четыре перехода через кольцо к площади: полосы — дуги вдоль кольца, по центру дороги
+        zb += ra * step(ax, .5) * step(abs(r - 14.), 1.53) * step(.25, abs(fract((r - 14.)/.34) - .5));
+        zm = max(zm, step(12.3, r) * step(r, 15.7) * step(ax, .65)); }
+      paint = paint * (1. - clamp(zm, 0., 1.)) + zb;
       { float ca = 1. - outCap; float rd = cd;   // развязки вокруг памятников: полоса, края; въезды без края
         float nc = max(max(step(aL, 2.6) * step(r, 41.1), step(nB, 3.7) * step(abs(w.x), 29.)), max(step(sB, 2.5) * step(abs(w.x), 29.), step(wB, 2.5) * step(abs(w.y), 29.)));
         paint += ca * step(abs(rd - 3.3), .04) * step(.45, fract(atan(w.y - sign(w.y) * 29., w.x - sign(w.x) * 29.) * 3.3 / 1.1));
@@ -319,9 +328,7 @@ function windowsOn(mat) {
           vec3 warm = uWarm*(.55 + .9*h2);
           winMask = max(m, shop);
           winEmit = (m*(warm*(on + flash) + vec3(.35,.5,1.)*.22*cold) + shop*warm*1.3*shopOn) * uWin * uDim;
-          { float sg = step(abs(fx), min(halfW - .3, .95)) * step(.8, fy) * step(fy, .95) * (1. - glassy) * step(.5, wh(vec2(face * 7.1, vInfo.y * 3.3)));   // вывеска над витриной
-            vec3 sc = .55 + .45 * cos(6.2832 * (wh(vec2(face, vInfo.y)) + vec3(0., .33, .67)));
-            winEmit += sg * sc * 1.1 * max(shopOn, .6) * uWin * uDim; diffuseColor.rgb = mix(diffuseColor.rgb, sc * .2, sg); }
+          /* цветных вывесок над витринами нет: узкая полоса издали рябила зелёными и розовыми точками вдоль дороги */
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.035,.045,.07), winMask);
           diffuseColor.rgb *= 1. + frameL*.18;
           float band = (1. - step(.07, fract(fy))) * step(1., fy) * (1. - glassy);
@@ -1177,7 +1184,7 @@ walkPaths.forEach((wp, pi) => { for (let i = 0; i < wp.n; i++) { const h = hash1
 const NF = 520, followers = [];
 for (let j = 0; j < NF; j++) { const u = j / NF; followers.push({ d: 0.3 + 6.2 * Math.pow(u, 1.15), J: 12.6 + 30 * u + hash1(j * 3.1) * 1.5, lat: (hash1(j * 7.7) - 0.5) * 3.6, b: 0.7 + hash1(j * 1.9) * 0.6, wob: hash1(j * 5.3) * 6.28 }); }
 const NS = 1100, streams = [];
-for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(j * 2.71) * 30, v: 1.3 + hash1(j * 1.33) * 1.0, lat: (hash1(j * 8.11) - 0.5) * 2 * (BH - 0.35), b: 0.7 + hash1(j * 4.4) * 0.6 }); }
+for (let j = 0; j < NS; j++) { const arm = j % 4; streams.push({ arm, s0: hash1(j * 2.71) * 30, v: 1.3 + hash1(j * 1.33) * 1.0, lat: (hash1(j * 8.11) - 0.5) * 2 * 2.15, b: 0.7 + hash1(j * 4.4) * 0.6 }); }   /* внутри линии деревьев и фонарей проспекта (2,7) */
 const NP = walkers.length + NF + NS;
 // фигурка как на архитектурном макете: туловище-капсула, голова; нога — бедро и голень, чтобы сгибалось колено
 const personGeo = (() => { const parts = [];
@@ -1261,13 +1268,52 @@ function keepOffPav(p, seed) {
 // раньше. Путь к месту считается один раз маленькой симуляцией толпы: вокруг павильона, с плавным торможением;
 // люди расталкивают друг друга и обходят подиум, ступени и скамейки. Шаг 1/120 с, трек — 1/60 с.
 const _cd = new V3();
+const chDirH = s => 0.6 + 2.4 * (1 - sstep(2, 7, Math.abs(s - SP.S.plazaIn)));   // на въезде на площадь поворот круче: смещение вбок поворачивается плавнее
+// препятствия у пути погони — деревья, фонари, скамейки: где путь искры проходит рядом, s вдоль пути и l вбок, R — радиус с телом
+const CH_OBS = (() => {
+  const obs = [], out = [], p = new V3(), d = new V3(), DS = 0.25, n = Math.floor(SP.poly.L / DS), P = new Float32Array((n + 1) * 2);
+  for (const tr of trees) if (!tr.hide) obs.push([tr.x, tr.z, tr.r + 0.14]);
+  for (const l of lamps) obs.push([l.x, l.z, 0.2]);
+  for (const a of BENCH_A) for (const o of [-0.45, 0, 0.45]) obs.push([Math.cos(a) * 8.35 - Math.sin(a) * o, Math.sin(a) * 8.35 + Math.cos(a) * o, 0.42]);
+  for (let i = 0; i <= n; i++) { SP.poly.at(i * DS, p); P[2 * i] = p.x; P[2 * i + 1] = p.z; }
+  const dist = (s, ox, oz) => { SP.poly.at(s, p); return Math.hypot(p.x - ox, p.z - oz); };
+  for (const [ox, oz, R] of obs) { let d1 = Infinity, d2 = Infinity;   // каждый местный минимум расстояния — отдельный проход мимо
+    for (let i = 0; i <= n; i++) { const dd = Math.hypot(P[2 * i] - ox, P[2 * i + 1] - oz);
+      if (i >= 2 && d1 <= d2 && d1 < dd && d1 < 6.6) { let s0 = (i - 2) * DS, s1 = i * DS;
+        for (let it = 0; it < 14; it++) { const m1 = s0 + (s1 - s0) / 3, m2 = s1 - (s1 - s0) / 3; if (dist(m1, ox, oz) < dist(m2, ox, oz)) s1 = m2; else s0 = m1; }
+        const s = (s0 + s1) / 2; SP.poly.at(s, p); SP.poly.dir(s, d, chDirH(s)); const l = (ox - p.x) * -d.z + (oz - p.z) * d.x;
+        if (s > 0.5 && s < SP.poly.L - 0.5 && Math.abs(l) < 6.6) out.push({ s, l, R }); }
+      d2 = d1; d1 = dd; } }
+  out.sort((a, b) => a.s - b.s); log('chase obstacles', out.length); return out;
+})();
+const CH_GRID = (() => { const g = new Map(), add = (x, z, R) => { const k = Math.floor(x) * 1000 + Math.floor(z); (g.get(k) || g.set(k, []).get(k)).push([x, z, R]); };   // те же препятствия по клеткам 1×1
+  for (const tr of trees) if (!tr.hide) add(tr.x, tr.z, tr.r + 0.1);
+  for (const l of lamps) add(l.x, l.z, 0.16);
+  for (const a of BENCH_A) for (const o of [-0.45, 0, 0.45]) add(Math.cos(a) * 8.35 - Math.sin(a) * o, Math.sin(a) * 8.35 + Math.cos(a) * o, 0.36);
+  return g; })();
+function chaseOffObs(p) {   // последняя страховка: отталкивание от искры не задвигает человека в дерево, фонарь или скамейку
+  for (let it = 0; it < 3; it++) { const cx = Math.floor(p.x), cz = Math.floor(p.z);   // фонарь и дерево бывают рядом: выталкивание в несколько проходов
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const L = CH_GRID.get((cx + i) * 1000 + cz + j); if (!L) continue;
+      for (const [x, z, R] of L) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (d < R && d > 1e-4) { p.x = x + dx / d * R; p.z = z + dz / d * R; } } } }
+}
+const CH_CAPS = [[-29, -29], [29, -29]];   // острова с часовой башней и обелиском: путь искры огибает их по кругу
+function chaseLat(s, lat, px, pz) {   // смещение вбок с учётом островов развязок: внутренняя сторона плавно прижата к дороге
+  for (const [cx, cz] of CH_CAPS) { const dx = cx - px, dz = cz - pz, w = 1 - sstep(3.2, 7.0, Math.hypot(dx, dz)); if (w <= 0) continue;
+    const sg = dx * -_cd.z + dz * _cd.x >= 0 ? 1 : -1, li = lat * sg; if (li > 0) lat = sg * lerp(li, 0.5 * Math.tanh(li / 0.5), w); }
+  return lat;
+}
 function chasePos(f, t, out, spk) {   // бегущий за искрой: точка пути с задержкой f.d и смещением вбок; возвращает путь s
   const tt = t - f.d, s = tt < 10 ? 0 : sparkS(tt);
-  SP.poly.at(s, out); SP.poly.dir(s, _cd, 0.6 + 2.4 * (1 - sstep(2, 7, Math.abs(s - SP.S.plazaIn))));   // на въезде на площадь поворот круче: смещение вбок поворачивается плавнее
-  const lat = f.lat * (1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t))) + 0.15 * Math.sin(t * 3 + f.wob);
+  SP.poly.at(s, out); SP.poly.dir(s, _cd, chDirH(s));
+  const merge = 1 + 1.4 * (1 - sstep(f.J, f.J + 0.8, t));
+  let lat = chaseLat(s, f.lat * merge + 0.15 * Math.sin(t * 3 + f.wob), out.x, out.z);
+  const latB = chaseLat(s, f.lat * merge, out.x, out.z);   // сторона обхода — по смещению без покачивания: не перескакивает
+  { let lo = 0, hi = CH_OBS.length; while (lo < hi) { const m = (lo + hi) >> 1; if (CH_OBS[m].s < s - 1.8) lo = m + 1; else hi = m; }
+    for (let k = lo; k < CH_OBS.length && CH_OBS[k].s < s + 1.8; k++) { const e = CH_OBS[k], q = 1 - ((s - e.s) / (3 * e.R)) ** 2; if (q <= 0) continue;
+      const H = e.R * Math.sqrt(q), sd = latB >= e.l ? 1 : -1; if ((lat - e.l) * sd < H) lat = e.l + sd * H; } }   // обходят дерево, фонарь, скамейку плавной дугой
   out.x += -_cd.z * lat; out.z += _cd.x * lat;
   const ex = out.x - spk.pos.x, ez = out.z - spk.pos.z, ed = Math.hypot(ex, ez) + 1e-4; if (ed < 1.3) { out.x = spk.pos.x + ex / ed * 1.3; out.z = spk.pos.z + ez / ed * 1.3; }
-  keepOffPav(out, f.wob); return s;
+  chaseOffObs(out); keepOffPav(out, f.wob); return s;
 }
 const T_IN = 47.75;   // искра въехала в дверь
 const CROWD = (() => {
@@ -1292,7 +1338,7 @@ const CROWD = (() => {
     for (const a of BENCH_A) { const ca = Math.cos(a), sa = Math.sin(a), cx = ca * R_BENCH, cz = sa * R_BENCH, dx = p.x - cx, dz = p.z - cz;
       let tg = -dx * sa + dz * ca, nr = dx * ca + dz * sa; const TM = BT + BODY, NM = BN + BODY;
       if (Math.abs(tg) < TM && Math.abs(nr) < NM) { if (TM - Math.abs(tg) < NM - Math.abs(nr)) tg = (tg < 0 ? -1 : 1) * TM; else nr = (nr < 0 ? -1 : 1) * NM; p.x = cx - sa * tg + ca * nr; p.z = cz + ca * tg + sa * nr; } }
-    r = Math.hypot(p.x, p.z); if (r > 11.6) { p.x *= 11.6 / r; p.z *= 11.6 / r; }
+    r = Math.hypot(p.x, p.z); if (r > 11.45) { p.x *= 11.45 / r; p.z *= 11.45 / r; }   // не заходят в кольцо деревьев площади (r 11,95)
   }
   function projectSoft(p, lim) { const x0 = p.x, z0 = p.z; project(p); const dx = p.x - x0, dz = p.z - z0, m = Math.hypot(dx, dz); if (m > lim) { p.x = x0 + dx * lim / m; p.z = z0 + dz * lim / m; } }
   const REP = { x: 0, z: 0 };
@@ -2135,7 +2181,8 @@ async function init() {
     title: 'talab — город спроса', fps: FPS, frames: FRAMES, width: RW, height: RH, canvas: renderer.domElement,
     three: THREE, scene, camera, renderFrame, setQuality: (sub) => { QUALITY = sub; }, aimCamera, sceneKnobs, shots,
     audio: window.__AUDIO || [], saveQuality: window.__SAVEQ || 32,
-    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD,
+    debug: { setTime, camAt, SP, sparkS, S, bld, texts, collide, scanCollisions, DBG, E: [E.x, E.z], ENT, trees, crowd: CROWD, lamps, followers,
+      chaseAt: (i, t) => { const sp = SparkTmp(); sparkState(t, sp, false); const p = new V3(); chasePos(followers[i], t, p, sp); return [p.x, p.z]; },
       readAcc: (x, y) => { const b = new Uint16Array(4); renderer.readRenderTargetPixels(rtAcc, x, RH - 1 - y, 1, 1, b); return Array.from(b).map(v => THREE.DataUtils.fromHalfFloat(v)); },
       fog: () => scene.fog.density, logo: () => U.uLogo.value,
       peopleNear: R => { let n = 0; const m = new THREE.Matrix4(), p = new V3(), q = new THREE.Quaternion(), sc = new V3(); for (let i = 0; i < NP; i++) { people.getMatrixAt(i, m); m.decompose(p, q, sc); if (sc.x > 0.05 && Math.hypot(p.x, p.z) < R) n++; } return n; } },
