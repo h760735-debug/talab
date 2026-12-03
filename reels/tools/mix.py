@@ -294,6 +294,8 @@ VO_LINES = [(0.3, 'Вывеска горит. Двери открыты.'), (5.4
 VO_END = {1: 8.0 - 0.15, 10: 47.55 - 0.1, 13: 59.8}   # фраза (с нуля) кончается до (время сцены): удар искры, мигание вывески, конец ролика
 VO_DUCK_MUSIC, VO_DUCK_FX = 7.0, 3.0   # дБ под голосом: музыка и атмосфера / эффекты (все звуки остаются, только тише под словами)
 VO_OVER_BG, VO_MIN_OVER = 11.0, 8.0    # голос громче музыки и атмосферы: по медиане фраз / не меньше в каждой фразе
+VO_SOURCE = ('Epidemic Sound Voices: озвучка текста ролика, голос Paul (мужской, средний тон), сделана в аккаунте пользователя',
+             'ES_Voice_Paul-2026-12-03T064427Z.mp3')   # для источники.md: запись и исходный файл
 
 def vo_units(lines):
     """Текст -> куски чтения между знаками, на которых диктор делает паузу (. ? ! … —): [(номер фразы, вес, штраф)].
@@ -539,8 +541,7 @@ with open(os.path.join(OUT, 'источники.md'), 'w', encoding='utf-8') as 
 | shimmer | Magic, Shimmer, Magic Transitions, Reverb, Ethereal 02 | 439529a1-e786-4ed1-ad79-170a3489b267 |
 | ignite | Fire, Burst, Subby, Gas Flare, Gas Ignite | 5f6d7a64-66ca-447c-8f2c-74949a51b2f0 |
 | sparks | Electricity, Sparks, Idle, Crackle, Sparks | bcacc783-64a9-4b9e-917a-89fc41dd58fd |
-''' + ('| voice | Epidemic Sound Voices — озвучка текста ролика (мужской голос среднего тона), сделана в аккаунте пользователя | — |\n'
-       if vo is not None else '') + '''
+''' + (f'| voice | {VO_SOURCE[0]} | {VO_SOURCE[1]} |\n' if vo is not None else '') + '''
 Лицензия: каталог Epidemic Sound по подписке аккаунта; для рекламы в Instagram нужен коммерческий тариф Epidemic Sound.
 ''')
 res = {'LUFS': I, 'truePeak_dBFS': tp, 'gain_dB': round(20 * math.log10(g), 2), 'fx_events': nfx, 'all_entries': len(journal)}
