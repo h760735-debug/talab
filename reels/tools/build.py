@@ -21,7 +21,8 @@ FONTS = {
     'DejaVu Serif': 'fonts/DejaVuSerif-Bold.ttf',
     'Liberation Sans': 'fonts/LiberationSans-Bold.ttf',
 }
-AUDIO = [('Музыка', 'zvuk/panel/music.m4a'), ('Атмосфера', 'zvuk/panel/ambience.m4a'), ('Эффекты', 'zvuk/panel/effects.m4a')]
+AUDIO = [('Музыка', 'zvuk/panel/music.m4a'), ('Атмосфера', 'zvuk/panel/ambience.m4a'), ('Эффекты', 'zvuk/panel/effects.m4a'),
+         ('Голос', 'zvuk/panel/voice.m4a')]   # голос — только когда есть озвучка (tools/mix.py пишет voice.m4a)
 
 def b64(path):
     with open(os.path.join(ROOT, path), 'rb') as f:

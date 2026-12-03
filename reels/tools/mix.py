@@ -1,26 +1,32 @@
 #!/usr/bin/env python3
-"""Сведение звука ролика по журналу событий: музыка, атмосфера, эффекты.
+"""Сведение звука ролика по журналу событий: музыка, атмосфера, эффекты и голос (если есть озвучка).
 
 python3 tools/mix.py  ->  zvuk/panel/{music,ambience,effects}.wav|m4a, zvuk/mix.wav,
                          zvuk/журнал_звуков.md, zvuk/источники.md
+                         + zvuk/panel/voice.wav|m4a, если есть озвучка zvuk/src/voice.wav (Epidemic Sound Voices);
+                         если нарезка на фразы ошиблась — zvuk/src/voice_cuts.txt: моменты (с) в записи между фразами
 Все записи — настоящие (Epidemic Sound). Код только режет, сдвигает, меняет высоту и громкость.
+Проверка в стороне: MIX_OUT=папка (куда писать вместо zvuk/), MIX_VOICE=файл озвучки (вместо zvuk/src/voice.wav).
 """
-import math, os, subprocess, json
+import math, os, re, subprocess, json, sys
 import numpy as np
 from scipy.signal import fftconvolve, butter, sosfilt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'zvuk', 'src')
-OUT = os.path.join(ROOT, 'zvuk')
+OUT = os.environ.get('MIX_OUT') or os.path.join(ROOT, 'zvuk')
+VOICE = os.environ.get('MIX_VOICE') or os.path.join(SRC, 'voice.wav')   # нет файла — ролик без голоса, как раньше
 SR, DUR, FPS = 48000, 60.0, 60
 K = 1.2                      # показ медленнее сцены в 1,2 раза (как SLOWK в src/scene.js): ролик 72 с
 N = int(SR * DUR)            # длина в времени сцены (музыка, атмосфера, сплошные слои — потом растягиваются)
 NV = int(round(SR * DUR * K))  # длина ролика: короткие эффекты кладутся сразу сюда, в момент события × K
 rng = np.random.default_rng(20261130)
 
-def load(name):
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.path.join(SRC, name + '.wav'), '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True).stdout
+def load_path(path):
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-f', 'f32le', '-ac', '2', '-ar', str(SR), '-'], capture_output=True).stdout
     return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).astype(np.float64)
+def load(name):
+    return load_path(os.path.join(SRC, name + '.wav'))
 _cache = {}
 def S(name):
     if name not in _cache: _cache[name] = load(name)
@@ -275,6 +281,165 @@ ir = lowpass(ir, 5000); ir /= np.sqrt((ir ** 2).sum(0, keepdims=True))
 wet = np.stack([fftconvolve(fx[:, c], ir[:, c])[:NV] for c in range(2)], 1)
 fx = fx + wet * 10 ** (-13 / 20)
 
+# ---------------------------------------------------------------- голос: озвучка Epidemic Sound Voices (zvuk/src/voice.wav)
+# Человек делает озвучку на сайте Epidemic Sound (мужской голос среднего тона) и присылает файл. Нет файла — голоса нет,
+# и все выходы совпадают с прежними до бита. Начало каждой фразы — по надписям сцены (время сцены, в ролике × K);
+# сама речь не растягивается. Удар искры (8,0) и кульминация (48,0) — без голоса. Все звуки остаются (человек: «звуки
+# оставь»): только под словами музыка и атмосфера тише на 7 дБ, эффекты — на 3 дБ.
+VO_LINES = [(0.3, 'Вывеска горит. Двери открыты.'), (5.4, 'Но клиенты… проходят мимо?'), (10.3, 'Тала́б — по-узбекски «спрос».'),
+            (13.3, 'Стратегия.'), (17.6, 'Реклама.'), (20.8, 'Контент.'), (23.2, 'Чтобы о вас узнали. Захотели. И пришли.'),
+            (29.7, 'Мы создаём спрос на ваш бизнес.'), (35.2, 'Не просто охваты и лайки —'), (39.7, 'а поток клиентов. К вам.'),
+            (44.3, 'Прямо к вашей двери.'), (49.3, 'Ваш бизнес — в центре спроса.'), (54.3, 'Тала́б. Создаём спрос на ваш бизнес.'),
+            (None, 'Бесплатный разбор — по номеру на экране.')]          # None — сразу за предыдущей фразой
+VO_END = {1: 8.0 - 0.15, 10: 47.55 - 0.1, 13: 59.8}   # фраза (с нуля) кончается до (время сцены): удар искры, мигание вывески, конец ролика
+VO_DUCK_MUSIC, VO_DUCK_FX = 7.0, 3.0   # дБ под голосом: музыка и атмосфера / эффекты (все звуки остаются, только тише под словами)
+VO_OVER_BG, VO_MIN_OVER = 11.0, 8.0    # голос громче музыки и атмосферы: по медиане фраз / не меньше в каждой фразе
+
+def vo_units(lines):
+    """Текст -> куски чтения между знаками, на которых диктор делает паузу (. ? ! … —): [(номер фразы, вес, штраф)].
+    Вес — ожидаемая длительность: гласная 1, согласная 0,6 (ь, ъ, ударение и кавычки не звучат).
+    Штраф — если после куска паузы в записи нет: после точки, вопроса, многоточия пауза почти всегда, после тире — часто нет."""
+    units = []
+    for pi, (_, txt) in enumerate(lines):
+        parts = re.split(r'([.?!…—]+)', txt.lower())
+        for k in range(0, len(parts), 2):
+            let = [ch for ch in parts[k] if ch.isalpha() and ch not in 'ьъ']
+            sep = parts[k + 1] if k + 1 < len(parts) else ''
+            if let: nv = sum(ch in 'аеёиоуыэюя' for ch in let); units.append((pi, nv + 0.6 * (len(let) - nv), 4.0 if re.search('[.?!…]', sep) else 1.5))
+    return units
+
+def vo_phrases(v, lines, cuts=None):
+    """Режет запись голоса на фразы текста. Участки речи — по паузам; куски текста по порядку сопоставляются участкам
+    (длительность по составу слов; кусок может разорваться паузой на запятой, два куска — слиться без паузы, но не через
+    границу фраз). cuts — ручная разметка, если автомат не справился: моменты (с) в записи между фразами, их на одну меньше,
+    чем фраз. -> [(речь от, речь до, вырезка от, вырезка до)] для каждой фразы, сэмплы."""
+    units = vo_units(lines); U, n = len(units), len(lines); ph = [u[0] for u in units]
+    W = np.array([u[1] for u in units]); cw = np.concatenate([[0.0], np.cumsum(W)])
+    w = int(0.02 * SR); e = np.sqrt(np.convolve(v ** 2, np.ones(w) / w, 'same')); pk = e.max()
+    on = np.concatenate([[False], e > pk * 10 ** (-40 / 20), [False]]); ed = np.flatnonzero(on[1:] != on[:-1]); runs0 = list(zip(ed[::2], ed[1::2]))
+    runs = [(a, b) for a, b in runs0 if b - a >= 0.04 * SR and e[a:b].max() >= pk * 10 ** (-33 / 20)]   # щелчки и вдохи (и их обрывки) не склеивают соседние фразы
+    def chunks(gap_min, cut=()):   # звук без пауз длиннее gap_min — один участок (смычка перед «т», «к» короче 0,15 с); cut — резать здесь
+        rr = []
+        for a, b in runs:
+            for c in cut:
+                if a < c < b: rr.append((a, c)); a = c
+            rr.append((a, b))
+        segs = []
+        for a, b in rr:
+            if segs and a - segs[-1][1] < gap_min * SR and not any(segs[-1][1] <= c <= a for c in cut): segs[-1][1] = b
+            else: segs.append([a, b])
+        return [s for s in segs if s[1] - s[0] >= 0.08 * SR and e[s[0]:s[1]].max() >= pk * 10 ** (-28 / 20)]   # щелчки и отдельные вдохи — не речь
+    if cuts is not None:
+        segs = chunks(0.16, sorted(int(c * SR) for c in cuts)); m = len(segs); edges = [0] + [c * SR for c in cuts] + [len(v)]; first, last = {}, {}
+        for j, (a, b) in enumerate(segs):
+            p = int(np.searchsorted(edges, (a + b) / 2, 'right')) - 1; first[p] = min(first.get(p, m), j); last[p] = max(last.get(p, -1), j)
+        if len(cuts) != n - 1 or sorted(first) != list(range(n)): raise SystemExit(f'голос: ручная разметка ({len(cuts)} моментов) не сходится с {n} фразами')
+        return vo_spans(v, segs, first, last, runs0, [(int(edges[p]), int(edges[p + 1])) for p in range(n)])
+    tries = []
+    for gap_min in (0.16, 0.12, 0.08, 0.05):
+        segs = chunks(gap_min); m = len(segs)
+        if m < n: continue
+        D = np.array([b - a for a, b in segs], float) / SR; cs = np.concatenate([[0.0], np.cumsum(D)])
+        gaps = np.array([(segs[j + 1][0] - segs[j][1]) / SR for j in range(m - 1)])
+        rate = D.sum() / W.sum()
+        best = np.full((U + 1, m + 1), np.inf); best[0, 0] = 0; arg = {}
+        for u in range(1, U + 1):
+            for j in range(1, m + 1):
+                for gu in range(1, min(3, u) + 1):
+                    u0 = u - gu
+                    if ph[u0] != ph[u - 1]: break   # слить куски через границу фраз нельзя: там нужен разрез
+                    for gs in range(1, min(8, j) + 1):
+                        j0 = j - gs
+                        if not np.isfinite(best[u0, j0]): continue
+                        wu = cw[u] - cw[u0]; sg = 0.2 * math.sqrt(1 + 6 / wu)   # короткое слово по длине гуляет сильнее длинной фразы
+                        c = best[u0, j0] + (math.log((cs[j] - cs[j0]) / (wu * rate)) / sg) ** 2
+                        c += sum(units[k][2] for k in range(u0, u - 1)) + sum((gaps[k] / 0.15) ** 2 for k in range(j0, j - 1))   # нет паузы на знаке / пауза внутри куска (в тексте нет запятых — там её почти не бывает)
+                        if c < best[u, j]: best[u, j] = c; arg[u, j] = (u0, j0)
+        if not np.isfinite(best[U, m]): continue
+        grp, u, j = [], U, m
+        while u > 0: u0, j0 = arg[u, j]; grp.append((u0, u, j0, j)); u, j = u0, j0
+        worst = max(abs(math.log((cs[j1] - cs[j0]) / ((cw[u1] - cw[u0]) * rate))) / (0.2 * math.sqrt(1 + 6 / (cw[u1] - cw[u0]))) for u0, u1, j0, j1 in grp)
+        tries.append((worst, gap_min, segs, grp))
+        if worst < 3.5: break   # кусок длиннее текста сверх 3,5 допуска (длинный — вдвое) — значит, две фразы слились: делить мельче
+    if not tries: raise SystemExit('голос: фразы в записи не разделить паузами — нужна ручная разметка')
+    worst, gap_min, segs, grp = min(tries, key=lambda r: r[0]); m = len(segs)
+    if worst >= 3.5: print(f'голос: нарезку проверить на слух (кусок расходится с текстом на {worst:.1f} допуска)', file=sys.stderr)
+    first, last = {}, {}
+    for u0, u1, j0, j1 in grp: p = ph[u0]; first[p] = min(first.get(p, m), j0); last[p] = max(last.get(p, -1), j1 - 1)
+    tight = [p + 2 for p in range(n - 1) if segs[first[p + 1]][0] - segs[last[p]][1] < 0.15 * SR]   # после точки диктор всегда делает паузу
+    if tight: print(f'голос: перед фразами {tight} в записи почти нет паузы — нарезку проверить на слух (или ручная разметка)', file=sys.stderr)
+    return vo_spans(v, segs, first, last, runs0)
+
+def vo_spans(v, segs, first, last, runs0, bounds=None):
+    """Участки фраз -> [(речь от, речь до, вырезка от, вырезка до)]: вырезка с запасом до середины паузы к соседу
+    (при ручной разметке — до её моментов: bounds)."""
+    m = len(segs); out = []
+    for p in range(len(first)):
+        k, l = first[p], last[p]; a, b = segs[k][0], segs[l][1]
+        lo = (segs[k - 1][1] + a) // 2 if k > 0 else 0; hi = (b + segs[l + 1][0]) // 2 if l + 1 < m else len(v)
+        if bounds: lo, hi = bounds[p]
+        xa, xb = a, b   # вырезка захватывает тихие звуки вплотную к речи (длинный «с» перед смычкой, хвост): паузы до 0,15 с
+        for ra, rb in runs0[::-1]:
+            if ra < xa and rb > xa - 0.15 * SR and ra >= lo: xa = ra
+        for ra, rb in runs0:
+            if rb > xb and ra < xb + 0.15 * SR and rb <= hi: xb = rb
+        out.append((a, b, max(lo, min(a - int(0.25 * SR), xa - int(0.06 * SR))), min(hi, max(b + int(0.2 * SR), xb + int(0.1 * SR)))))
+    return out
+
+vo = None
+if os.path.exists(VOICE):
+    v = highpass(load_path(VOICE).mean(1), 80)
+    cp = os.path.splitext(VOICE)[0] + '_cuts.txt'   # ручная разметка, если автомат ошибся: моменты (с) в записи между фразами
+    spans = vo_phrases(v, VO_LINES, [float(t) for t in open(cp, encoding='utf-8').read().split()] if os.path.exists(cp) else None)
+    durs = [(b - a) / SR for a, b, ca, cb in spans]
+    place_t, want, t_end = [], [], 0.0   # начало речи каждой фразы во времени ролика: в своё время и без наложений
+    for d, (ts, txt) in zip(durs, VO_LINES):
+        want.append(ts * K if ts is not None else t_end + 0.35)
+        place_t.append(max(want[-1], t_end + 0.15)); t_end = place_t[-1] + d
+    for i in range(len(place_t) - 1, -1, -1):   # упоры VO_END и следующая фраза: длинную фразу (и соседей перед ней) — раньше
+        lim = min(VO_END[i] * K if i in VO_END else NV / SR, place_t[i + 1] - 0.15 if i + 1 < len(place_t) else NV / SR)
+        place_t[i] = min(place_t[i], lim - durs[i])
+    for i, (t0, w0) in enumerate(zip(place_t, want)):
+        if t0 < 0 or t0 < w0 - 0.6: print(f'голос: фраза {i + 1} начинается в {t0:.2f} с вместо {w0:.2f} с — запись длиннее места в ролике', file=sys.stderr)
+    tv = np.arange(NV) / SR
+    def penv(i):   # где звучит фраза i: атака 60 мс до речи, отпускание 0,3 с после
+        return np.clip(np.minimum((tv - (place_t[i] - 0.06)) / 0.06, 1 - (tv - (place_t[i] + durs[i])) / 0.3), 0, 1)
+    act = np.zeros(NV)
+    for i in range(len(spans)): act = np.maximum(act, penv(i))
+    gm = 10 ** (-VO_DUCK_MUSIC * act / 20); music *= gm[:, None]; amb *= gm[:, None]
+    if VO_DUCK_FX: fx *= (10 ** (-VO_DUCK_FX * act / 20))[:, None]
+    music_d, amb_d = music, amb   # приглушены под всем голосом; под отдельными фразами — глубже (deepen)
+    def deepen(extra):   # музыка и атмосфера под фразой i тише ещё на extra[i] дБ
+        e_ = np.zeros(NV)
+        for i in np.flatnonzero(extra > 0): e_ = np.maximum(e_, extra[i] * penv(i))
+        ge = (10 ** (-e_ / 20))[:, None]; return music_d * ge, amb_d * ge
+    def db_rms(x): return 10 * math.log10((x ** 2).mean() + 1e-20)
+    # «голос над фоном» — по кадрам 20 мс, где звучит речь, в полосе разборчивости 300–4000 Гц: гул удара и звон эффектов
+    # речь не закрывают, а общий ограничитель пиков на отношение в кадре не влияет
+    F = 960; sos_sp = butter(2, [300, 4000], 'band', fs=SR, output='sos'); vf = sosfilt(sos_sp, v)
+    frames = []
+    for (a, b, ca, cb), t0 in zip(spans, place_t):
+        ee = np.sqrt(np.convolve(v[a:b] ** 2, np.ones(F) / F, 'same')); i0 = int(t0 * SR)
+        frames.append((i0, a, (ee > ee.max() * 0.1)[:NV - i0]))
+    def snr(i, vseg, xf, q):   # голос vseg (с начала речи фразы i) над дорожкой xf (уже в полосе речи): q-й процентиль по кадрам, дБ
+        i0, a, mk = frames[i]; n = len(mk) // F * F
+        pv = (vseg[:n] ** 2).reshape(-1, F).mean(1); px = (xf[i0:i0 + n] ** 2).mean(1).reshape(-1, F).mean(1)
+        fm = mk[:n].reshape(-1, F).mean(1) > 0.5
+        return float(np.percentile(10 * np.log10((pv[fm] + 1e-20) / (px[fm] + 1e-20)), q))
+    lev_v = np.array([db_rms(v[a:a + len(mk)][mk]) for i0, a, mk in frames])
+    bgf = sosfilt(sos_sp, music + amb, axis=0)
+    s_bg = np.array([snr(i, vf[a:], bgf, 50) for i, (i0, a, mk) in enumerate(frames)])   # голос как в записи, без усиления
+    lv = 0.7 * (np.median(lev_v) - lev_v)   # фразы ровнее (на 70 % к медиане) — мягкое сжатие
+    G = np.median(VO_OVER_BG - (s_bg + lv))
+    gain_db = lv + G + np.clip(VO_MIN_OVER - (s_bg + lv + G), 0, 3)   # фраза на громком фоне — до +3 дБ
+    extra = np.where(s_bg + gain_db < VO_MIN_OVER, np.minimum(VO_MIN_OVER - (s_bg + gain_db) + 0.3, 4.0), 0.0)   # и музыку под ней глубже
+    music, amb = deepen(extra)
+    vo = np.zeros((NV, 2))
+    for i, ((a, b, ca, cb), t0) in enumerate(zip(spans, place_t)):
+        p = fades(np.stack([v[ca:cb], v[ca:cb]], 1) * 10 ** (gain_db[i] / 20), 0.01, 0.01)
+        i0 = int(round((t0 - (a - ca) / SR) * SR)); lo, hi = max(0, i0), min(NV, i0 + len(p))
+        vo[lo:hi] += p[lo - i0:hi - i0]
+
 # ---------------------------------------------------------------- громкость: общий микс к −14 LUFS, пики ≤ −1 dBTP
 def write_wav(path, x):
     pcm = np.clip(x, -1, 1)
@@ -292,24 +457,52 @@ def limiter_gain(x, ceiling_db=-1.6):
     W = int(0.004 * SR); need = minimum_filter1d(need, 4 * W + 1); need = uniform_filter1d(need, 2 * W + 1)
     R = int(0.06 * SR); rel = minimum_filter1d(need, R + 1, origin=-(R // 2)); rel = uniform_filter1d(rel, R)
     return np.minimum(need, np.maximum(rel, need * 0 + rel))
-mix = music + amb + fx
-g = 10 ** ((-14 - measure(mix)) / 20)
-for it in range(3):
-    gr = limiter_gain(mix * g)
-    lev = measure(mix * g * gr[:, None])
-    g *= 10 ** ((-14 - lev) / 20)
-gr = limiter_gain(mix * g)
+def master(music, amb, fx, vo):   # -> общее усиление до −14 LUFS и кривая ограничителя пиков
+    mix = music + amb + fx
+    if vo is not None: mix = mix + vo
+    g = 10 ** ((-14 - measure(mix)) / 20)
+    for it in range(3):
+        gr = limiter_gain(mix * g)
+        lev = measure(mix * g * gr[:, None])
+        g *= 10 ** ((-14 - lev) / 20)
+    return g, limiter_gain(mix * g)
+g, gr = master(music, amb, fx, vo)
+if vo is not None:
+    def voice_check():   # по готовому миксу (после ограничителя): голос над музыкой и атмосферой (медиана), над эффектами (90 % речи)
+        vof = sosfilt(sos_sp, vo[:, 0] * gr); bgf = sosfilt(sos_sp, (music + amb) * gr[:, None], axis=0); fxf = sosfilt(sos_sp, fx * gr[:, None], axis=0)
+        return (np.array([snr(i, vof[i0:], bgf, 50) for i, (i0, a, mk) in enumerate(frames)]),
+                np.array([snr(i, vof[i0:], fxf, 10) for i, (i0, a, mk) in enumerate(frames)]))
+    for it in range(3):   # фраза всё же тонет (ограничитель на громком месте) — музыку под ней ещё глубже и мастер заново
+        over_bg, over_fx = voice_check(); short = VO_MIN_OVER - over_bg
+        if (short <= 0.05).all() or (extra[short > 0.05] >= 8).all(): break
+        extra = np.where(short > 0.05, np.minimum(extra + short + 0.3, 8.0), extra)
+        music, amb = deepen(extra); g, gr = master(music, amb, fx, vo)
+    over_bg, over_fx = voice_check()
+    def c(x, d): return f'{x:.{d}f}'.replace('.', ',')   # число с запятой, как в остальном журнале
+    for i, ((a, b, ca, cb), t0, (ts, txt)) in enumerate(zip(spans, place_t, VO_LINES)):
+        journal.append((t0 / K, round(t0 / K * FPS), f'Голос: «{txt}» ({c((b - a) / SR, 2)} с; громче музыки и атмосферы на '
+                        f'{c(over_bg[i], 1)} дБ, эффектов — на {c(over_fx[i], 1)} дБ и больше)', 'voice', round(float(lev_v[i] + gain_db[i]), 1), 0, 1, 'Голос'))
+    deep = ', '.join(f'№{i + 1} — ещё на {x:.1f} дБ'.replace('.', ',') for i, x in enumerate(extra) if x > 0)
+    journal.append((0.0, 0, f'Под голосом музыка и атмосфера тише на {VO_DUCK_MUSIC:g} дБ (атака 60 мс, отпускание 0,3 с)'
+                    + (f'; под фразами на громком фоне глубже: {deep}' if deep else '') + f'; эффекты — на {VO_DUCK_FX:g} дБ, ни один не убран',
+                    '-', -VO_DUCK_MUSIC, 0, 1, 'Мастер'))
 music, amb, fx = music * gr[:, None], amb * gr[:, None], fx * gr[:, None]
+if vo is not None: vo = vo * gr[:, None]
 journal.append((0.0, 0, 'Ограничитель пиков на общем миксе (та же кривая на всех дорожках)', '-', round(20 * math.log10(g), 1), 0, 1, 'Мастер'))
 os.makedirs(os.path.join(OUT, 'panel'), exist_ok=True)
-for nm, bus in [('music', music), ('ambience', amb), ('effects', fx)]:
+for nm, bus in [('music', music), ('ambience', amb), ('effects', fx)] + ([('voice', vo)] if vo is not None else []):
     p = os.path.join(OUT, 'panel', nm + '.wav'); write_wav(p, bus * g)
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-c:a', 'aac', '-b:a', '160k', os.path.join(OUT, 'panel', nm + '.m4a')], check=True)
+if vo is None:   # голоса нет — старая дорожка голоса не должна попасть в панель (build.py берёт voice.m4a, если файл есть)
+    for p in (os.path.join(OUT, 'panel', 'voice.wav'), os.path.join(OUT, 'panel', 'voice.m4a'), os.path.join(OUT, '_vo_env.npy')):
+        if os.path.exists(p): os.remove(p)
 mix = music + amb + fx
+if vo is not None: mix = mix + vo
 write_wav(os.path.join(OUT, 'mix.wav'), mix * g)
 I, tp = lufs(os.path.join(OUT, 'mix.wav'))
 np.save(os.path.join(OUT, '_fx_env.npy'), env_rms(fx * g, 480)[::480])
 np.save(os.path.join(OUT, '_bg_env.npy'), env_rms((music + amb) * g, 480)[::480])
+if vo is not None: np.save(os.path.join(OUT, '_vo_env.npy'), env_rms(vo * g, 480)[::480])
 
 # журнал и источники
 journal.sort(key=lambda r: r[0])
@@ -346,7 +539,14 @@ with open(os.path.join(OUT, 'источники.md'), 'w', encoding='utf-8') as 
 | shimmer | Magic, Shimmer, Magic Transitions, Reverb, Ethereal 02 | 439529a1-e786-4ed1-ad79-170a3489b267 |
 | ignite | Fire, Burst, Subby, Gas Flare, Gas Ignite | 5f6d7a64-66ca-447c-8f2c-74949a51b2f0 |
 | sparks | Electricity, Sparks, Idle, Crackle, Sparks | bcacc783-64a9-4b9e-917a-89fc41dd58fd |
-
+''' + ('| voice | Epidemic Sound Voices — озвучка текста ролика (мужской голос среднего тона), сделана в аккаунте пользователя | — |\n'
+       if vo is not None else '') + '''
 Лицензия: каталог Epidemic Sound по подписке аккаунта; для рекламы в Instagram нужен коммерческий тариф Epidemic Sound.
 ''')
-print(json.dumps({'LUFS': I, 'truePeak_dBFS': tp, 'gain_dB': round(20 * math.log10(g), 2), 'fx_events': nfx, 'all_entries': len(journal)}, ensure_ascii=False))
+res = {'LUFS': I, 'truePeak_dBFS': tp, 'gain_dB': round(20 * math.log10(g), 2), 'fx_events': nfx, 'all_entries': len(journal)}
+if vo is not None:   # по фразе: начало в ролике, сдвиг от задуманного, длина речи, на сколько дБ голос громче фона и эффектов
+    # t и dur — с точностью меньше отсчёта (для проверки по дорожкам)
+    res['voice'] = [{'t': round(t0, 5), 'shift': round(t0 - w0, 2), 'dur': round(d, 5), 'over_bg': round(float(over_bg[i]), 1), 'over_fx': round(float(over_fx[i]), 1),
+                     'limiter_dB': round(float(-20 * np.log10(np.percentile(gr[i0:i0 + len(mk)][mk], 10))), 1)}   # ограничитель на словах (10 % самых сильных)
+                    for i, (t0, w0, d, (i0, a, mk)) in enumerate(zip(place_t, want, durs, frames))]
+print(json.dumps(res, ensure_ascii=False))
